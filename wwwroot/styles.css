@@ -554,8 +554,10 @@ h1 { max-width: 570px; margin: 18px 0 17px; font: 400 clamp(44px, 5.2vw, 68px)/1
 .filter-cat:hover { background: var(--forest); border-color: var(--forest); color: #fff; }
 .lane-section { padding: 36px 0 28px; background: linear-gradient(135deg, var(--forest-deep), var(--forest)); }
 .lane-stage { touch-action: pan-y; user-select: none; -webkit-user-select: none; overflow: hidden; border-radius: 22px; box-shadow: 0 20px 44px rgba(0, 0, 0, .3); }
-.lane-track { display: flex; transition: transform .7s cubic-bezier(.65, 0, .25, 1); }
-.lane-slide { position: relative; flex: 0 0 100%; display: block; aspect-ratio: 16 / 9; max-height: 520px; min-height: 260px; color: #fff; text-decoration: none; }
+.lane-track { position: relative; }
+.lane-slide { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .6s ease; width: 100%; display: block; aspect-ratio: 16 / 9; max-height: 520px; min-height: 260px; color: #fff; text-decoration: none; }
+.lane-slide:first-child { position: relative; }
+.lane-slide.active { opacity: 1; pointer-events: auto; z-index: 1; }
 .lane-slide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .lane-shade { position: absolute; inset: 0; background: linear-gradient(transparent 35%, rgba(10, 36, 28, .9)); }
 .lane-copy { position: absolute; left: 0; right: 0; bottom: 0; padding: 24px 26px; display: flex; flex-direction: column; gap: 4px; }

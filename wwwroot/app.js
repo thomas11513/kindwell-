@@ -802,10 +802,11 @@ function startLane() {
   if (!section) return;
   const track = section.querySelector(".lane-track");
   const thumbs = [...section.querySelectorAll(".lane-thumb")];
+  const slides = [...section.querySelectorAll(".lane-slide")];
   let current = 0;
   const show = index => {
     current = (index + thumbs.length) % thumbs.length;
-    track.style.transform = `translateX(-${current * 100}%)`;
+    slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
     thumbs.forEach((thumb, i) => thumb.classList.toggle("active", i === current));
   };
   thumbs.forEach((thumb, i) => thumb.addEventListener("click", () => { show(i); restart(); }));
@@ -826,18 +827,13 @@ function startLane() {
       dragging = true;
       clearInterval(timer);
       stage.setPointerCapture(event.pointerId);
-      track.style.transition = "none";
     }
-    if (dragging) {
-      moved = true;
-      track.style.transform = `translateX(calc(-${current * 100}% + ${dx}px))`;
-    }
+    if (dragging) moved = true;
   });
   const endDrag = () => {
     if (startX === null) return;
     startX = null;
-    track.style.transition = "";
-    if (dragging) show(Math.abs(dx) > 50 ? current + (dx < 0 ? 1 : -1) : current);
+    if (dragging && Math.abs(dx) > 50) show(current + (dx < 0 ? 1 : -1));
     dragging = false;
     restart();
   };
@@ -845,8 +841,6 @@ function startLane() {
   stage.addEventListener("pointercancel", endDrag);
   stage.addEventListener("lostpointercapture", endDrag);
   stage.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") endDrag(); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { track.style.transition = ""; show(current); } });
-  window.addEventListener("resize", () => show(current));
   stage.addEventListener("click", event => { if (moved) { event.preventDefault(); moved = false; } }, true);
   show(0);
   restart();
