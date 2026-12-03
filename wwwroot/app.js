@@ -843,6 +843,10 @@ function startLane() {
   };
   stage.addEventListener("pointerup", endDrag);
   stage.addEventListener("pointercancel", endDrag);
+  stage.addEventListener("lostpointercapture", endDrag);
+  stage.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") endDrag(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { track.style.transition = ""; show(current); } });
+  window.addEventListener("resize", () => show(current));
   stage.addEventListener("click", event => { if (moved) { event.preventDefault(); moved = false; } }, true);
   show(0);
   restart();
