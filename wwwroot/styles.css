@@ -569,6 +569,7 @@ h1 { max-width: 570px; margin: 18px 0 17px; font: 400 clamp(44px, 5.2vw, 68px)/1
 .lane-thumb span { flex: 1; }
 .lane-thumb i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--leaf); color: var(--forest-deep); font-style: normal; font-size: 22px; font-weight: 700; }
 .lane-thumb.active { border-color: var(--leaf); background: #2a3a32; }
+.field-hint { display: block; margin: -4px 0 10px; color: #4f6b5c; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .lane-track { transition: none; } }
 .cg-hero { padding: 80px 0 70px; background: radial-gradient(circle at 85% 10%, rgba(196, 230, 104, .35), transparent 45%), linear-gradient(135deg, var(--forest-deep), var(--forest)); color: #fff; }
 .cg-hero h1 { max-width: 760px; margin: 12px 0 18px; font: 400 clamp(36px, 6vw, 62px)/1.08 var(--serif); }

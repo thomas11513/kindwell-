@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
 
 var builder = WebApplication.CreateBuilder(args);
-var fundraiserCategories = new[] { "Animals", "Business", "Community", "Competitions", "Creative", "Education", "Emergencies", "Environment", "Events", "Faith", "Family", "Funerals & Memorials", "Medical", "Monthly Bills", "Newlyweds", "Other", "Sports", "Travel", "Ukraine Relief", "Volunteer", "Wishes", "Emergency", "Memorial" };
+var fundraiserCategories = new[] { "War", "Africa Kids", "Kindwell Community Groups", "Animals", "Business", "Community", "Competitions", "Creative", "Education", "Emergencies", "Environment", "Events", "Faith", "Family", "Funerals & Memorials", "Medical", "Monthly Bills", "Newlyweds", "Other", "Sports", "Travel", "Ukraine Relief", "Volunteer", "Wishes", "Emergency", "Memorial" };
 var databasePath = Path.Combine(Environment.GetEnvironmentVariable("DATA_DIR") is { Length: > 0 } dataDir ? dataDir : Path.Combine(builder.Environment.ContentRootPath, "App_Data"), "kindwell.db");
 Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
 var connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString();
@@ -1856,7 +1856,7 @@ async Task EnsureCommunityFundraiser()
 {
     await using var db = await OpenDatabase();
     await using var insert = db.CreateCommand();
-    insert.CommandText = "INSERT OR IGNORE INTO fundraisers(slug,title,summary,story,image_url,goal,published,featured,created_at,category,organizer_name,organizer_location) VALUES('kindwell-community-groups','Kindwell Community Groups','Support our food, water, clothing and homeless outreach across the USA','Kindwell Community Groups travels around the United States providing fresh food, clean water, clothing and support for people experiencing homelessness. Your gift covers monthly expenses like transportation, supplies, storage and events, so more of every effort reaches people in need.','/community-1.jpg',1000000,1,0,$created,'Community','Kindwell Community Groups','United States')";
+    insert.CommandText = "INSERT OR IGNORE INTO fundraisers(slug,title,summary,story,image_url,goal,published,featured,created_at,category,organizer_name,organizer_location) VALUES('kindwell-community-groups','Kindwell Community Groups','Support our food, water, clothing and homeless outreach across the USA','Kindwell Community Groups travels around the United States providing fresh food, clean water, clothing and support for people experiencing homelessness. Your gift covers monthly expenses like transportation, supplies, storage and events, so more of every effort reaches people in need.','/community-1.jpg',1000000,1,0,$created,'Kindwell Community Groups','Kindwell Community Groups','United States')";
     insert.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
     await insert.ExecuteNonQueryAsync();
 }
