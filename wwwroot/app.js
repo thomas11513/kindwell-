@@ -783,15 +783,15 @@ const CATEGORY_NAMES = CATEGORY_LIST.slice(1).map(item => item[0]);
 
 const LANE_ITEMS = [
   ["/lane-war.jpg", "War", "Relief for families caught in conflict", "Help rebuild lives and homes", "/fundraisers?q=war", "Ukrainian building damaged by shelling"],
-  ["/lane-sports.jpg", "Sports", "Teams, athletes and leagues", "Give every kid a place to play", "/fundraisers?category=Sports", "Boys playing football"],
+  ["/lane-sports2.jpg", "Sports", "Teams, athletes and leagues", "Give every kid a place to play", "/fundraisers?category=Sports", "Football receiver leaping to catch a pass in a packed stadium"],
   ["/lane-africa.jpg", "Africa Kids", "Education, food and care for children", "Back a child's future in Africa", "/fundraisers?q=Africa", "Smiling schoolgirl in Malawi holding a book"],
   ["/community-1.jpg", "Kindwell Community Groups", "Neighbors making America better", "Fresh food, water, clothes and hope", "/community", "Kindwell volunteers carrying boxes"]
 ];
 
 function lane() {
-  const slides = LANE_ITEMS.map(([img, title, text, tag, href, alt]) => `<a class="lane-slide" href="${href}"><img src="${img}" alt="${alt}" loading="lazy"><span class="lane-shade"></span><span class="lane-copy"><small>${tag}</small><strong>${title}</strong><em>${text}</em></span></a>`).join("");
-  const thumbs = LANE_ITEMS.map(([img, title, , , , alt], index) => `<button type="button" class="lane-thumb" data-lane="${index}" aria-label="Show ${title}"><img src="${img}" alt="" loading="lazy"><span>${title}</span><i aria-hidden="true">&rsaquo;</i></button>`).join("");
-  return `<section class="lane-section" aria-label="Featured causes"><div class="page-wrap"><div class="lane-stage"><div class="lane-track">${slides}</div></div><div class="lane-thumbs">${thumbs}</div><p class="lane-credit">Photos: Wikimedia Commons (Kharkiv region, Baluchi boys, Malawi schoolgirl).</p></div></section>`;
+  const slides = LANE_ITEMS.map(([img, title, text, tag, href, alt]) => `<a class="lane-slide" href="${href}" draggable="false"><img src="${img}" alt="${alt}" draggable="false"><span class="lane-shade"></span><span class="lane-copy"><small>${tag}</small><strong>${title}</strong><em>${text}</em></span></a>`).join("");
+  const thumbs = LANE_ITEMS.map(([img, title, , , , alt], index) => `<button type="button" class="lane-thumb" data-lane="${index}" aria-label="Show ${title}"><img src="${img}" alt="" draggable="false"><span>${title}</span><i aria-hidden="true">&rsaquo;</i></button>`).join("");
+  return `<section class="lane-section" aria-label="Featured causes"><div class="page-wrap"><div class="lane-stage"><div class="lane-track">${slides}</div></div><div class="lane-thumbs">${thumbs}</div></div></section>`;
 }
 
 function startLane() {
@@ -810,6 +810,37 @@ function startLane() {
   const restart = () => { clearInterval(timer); timer = setInterval(() => show(current + 1), 5000); };
   section.addEventListener("mouseenter", () => clearInterval(timer));
   section.addEventListener("mouseleave", restart);
+  const stage = section.querySelector(".lane-stage");
+  let startX = null, startY = 0, dx = 0, dragging = false, moved = false;
+  stage.addEventListener("pointerdown", event => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    startX = event.clientX; startY = event.clientY; dx = 0; dragging = false; moved = false;
+  });
+  stage.addEventListener("pointermove", event => {
+    if (startX === null) return;
+    dx = event.clientX - startX;
+    if (!dragging && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(event.clientY - startY)) {
+      dragging = true;
+      clearInterval(timer);
+      stage.setPointerCapture(event.pointerId);
+      track.style.transition = "none";
+    }
+    if (dragging) {
+      moved = true;
+      track.style.transform = `translateX(calc(-${current * 100}% + ${dx}px))`;
+    }
+  });
+  const endDrag = () => {
+    if (startX === null) return;
+    startX = null;
+    track.style.transition = "";
+    if (dragging) show(Math.abs(dx) > 50 ? current + (dx < 0 ? 1 : -1) : current);
+    dragging = false;
+    restart();
+  };
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+  stage.addEventListener("click", event => { if (moved) { event.preventDefault(); moved = false; } }, true);
   show(0);
   restart();
 }
