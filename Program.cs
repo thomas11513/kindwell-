@@ -84,6 +84,7 @@ var app = builder.Build();
 using var socialImages = new SocialImages(app.Environment);
 using var socialVideos = new SocialVideos(socialImages);
 await InitializeDatabase();
+await EnsureCommunityFundraiser();
 IReadOnlyList<string> donationCurrencies = CurrencyRules.ParseAllowed(Environment.GetEnvironmentVariable("DONATION_CURRENCIES"));
 if (donationCurrencies.Count == 0) donationCurrencies = ["USD"];
 var rateCacheMinutes = int.TryParse(Environment.GetEnvironmentVariable("RATE_CACHE_MINUTES"), out var configuredCache) ? Math.Clamp(configuredCache, 1, 1440) : 60;
@@ -1849,6 +1850,15 @@ async Task InitializeDatabase()
         insert.Parameters.AddWithValue("$organizer_bio", organizer.bio);
         await insert.ExecuteNonQueryAsync();
     }
+}
+
+async Task EnsureCommunityFundraiser()
+{
+    await using var db = await OpenDatabase();
+    await using var insert = db.CreateCommand();
+    insert.CommandText = "INSERT OR IGNORE INTO fundraisers(slug,title,summary,story,image_url,goal,published,featured,created_at,category,organizer_name,organizer_location) VALUES('kindwell-community-groups','Kindwell Community Groups','Support our food, water, clothing and homeless outreach across the USA','Kindwell Community Groups travels around the United States providing fresh food, clean water, clothing and support for people experiencing homelessness. Your gift covers monthly expenses like transportation, supplies, storage and events, so more of every effort reaches people in need.','/community-1.jpg',1000000,1,0,$created,'Community','Kindwell Community Groups','United States')";
+    insert.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
+    await insert.ExecuteNonQueryAsync();
 }
 
 string CurrentMode()
