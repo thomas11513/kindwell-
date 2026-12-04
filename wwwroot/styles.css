@@ -78,6 +78,7 @@ h1 { max-width: 570px; margin: 18px 0 17px; font: 400 clamp(44px, 5.2vw, 68px)/1
 @media (max-width: 900px) { .category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .why-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .why-grid { grid-template-columns: 1fr; } }
 .text-link { color: var(--forest); font-weight: 700; font-size: 12px; border-bottom: 1px solid #b8c9b9; padding-bottom: 3px; white-space: nowrap; }
+.campaign-more { display: flex; justify-content: center; margin: 20px 0 0; }
 .campaign-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
 .campaign-card { min-width: 0; overflow: hidden; border: 1px solid #e7eae5; border-radius: 6px; background: white; cursor: pointer; transition: transform .2s ease, box-shadow .2s ease; animation: rise .5s ease both; }
 .card-comment { display: inline-flex; align-items: center; gap: 6px; margin: 0 19px 18px; color: var(--forest); font-size: 12px; font-weight: 700; }

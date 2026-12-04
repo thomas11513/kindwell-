@@ -2,7 +2,7 @@
 
 The live payment demo displays fictional gifts, not real payments, and does not change actual fundraiser totals. The separate simulation snapshot API retains starting balances and goals without modifying donations or the ledger; those balances are not displayed on the demo page.
 
-Kindwell is a single-administrator community fundraising site built with ASP.NET Core 8, SQLite, and 1pay.cx hosted checkout.
+Kindwell is a single-administrator community fundraising site built with ASP.NET Core 8, SQLite, and Paylio hosted checkout.
 
 ## Run locally
 
@@ -34,7 +34,7 @@ The bundled `SocialAssets` fonts and their licenses are included in build and pu
 
 ## Current application scope
 
-The application uses ASP.NET Core 8, SQLite, and a small browser-native JavaScript frontend. The public fundraiser list supports database-backed text search, category filters, sorting, and pagination; administrators can manage drafts, categories, images, publication, and campaign updates. Administrator payment history is filterable by status and date. Provider-confirmed gifts are recorded as balanced journal postings (processor clearing debit and campaign funds payable credit) in the private `/api/admin/ledger` API. Weekly, monthly, all-time, and custom-date reports are based on stored donation/payment data and ledger entries; daily aggregates use UTC payment confirmation dates and can be exported as CSV. These entries do not represent processor settlements or beneficiary payouts. Processor fees, refunds, reserves, and payouts are not yet modeled.
+The application uses ASP.NET Core 8, SQLite, and a small browser-native JavaScript frontend. The public fundraiser list supports database-backed text search, category filters, sorting, and pagination; administrators can manage drafts, categories, images, publication, and campaign updates. Administrator payment history is filterable by status and date. Provider-confirmed gifts are recorded as balanced journal postings (processor clearing debit and campaign funds payable credit) in the private `/api/admin/ledger` API. Weekly, monthly, all-time, and custom-date reports are based on stored donation/payment data and ledger entries; daily aggregates use UTC payment confirmation dates and can be exported as CSV. These entries do not represent processor settlements or beneficiary payouts. Kindwell does not manage or execute beneficiary payouts.
 
 ## Implementation checklist
 
@@ -49,7 +49,7 @@ The application uses ASP.NET Core 8, SQLite, and a small browser-native JavaScri
 - [ ] Refund processing, processor fee/reconciliation data, settlements, reserves, beneficiary verification, and payouts.
 - [ ] Multi-currency and country eligibility, notifications, support tooling, and the full operational/legal requirements for live fundraising.
 
-The pasted product brief describes a larger platform than the current implementation. User accounts and email verification, organizer workspaces, multi-currency support, country eligibility, beneficiary verification and payouts, refunds, notifications, and support tooling are not implemented. New donations use 1pay.cx's hosted checkout. Kindwell does not collect card numbers, CVV, PINs, or one-time codes. Configure 1pay.cx and verify the full checkout before accepting donations, and review the legal and operational requirements for live fundraising.
+The pasted product brief describes a larger platform than the current implementation. User accounts and email verification, organizer workspaces, multi-currency support, country eligibility, beneficiary verification and payouts, refunds, notifications, and support tooling are not implemented. New donations use Paylio's hosted checkout and settle to the configured Polygon wallet. Kindwell does not collect card numbers, CVV, PINs, or one-time codes. Configure Paylio and verify the full checkout before accepting donations, and review the legal and operational requirements for live fundraising.
 
 ## Administrator access
 
@@ -65,24 +65,23 @@ Open `/admin` to manage campaign drafts, publishing, images, goals, and donation
 
 The comment icon on each fundraiser card opens a form for a name and comment, both public. Visitors can also comment on the fundraiser page. The Comments tab lets the administrator review and delete comments. Older comments remain attributed to "Kindwell visitor"; email addresses collected for those comments remain private and visible to administrators. Visitors should not include private details in names or comments. Comment records are deleted when their fundraiser is deleted.
 
-## 1pay.cx hosted checkout
+## Paylio hosted checkout
 
-New donations use 1pay.cx hosted checkout in a separate window while Kindwell displays payment status. Closing the Kindwell dialog does not cancel an already-created payment. Kindwell never receives card numbers, CVV, or verification codes. 1pay.cx receives the donor email.
+New donations use Paylio hosted checkout in a separate window while Kindwell displays payment status. Closing the Kindwell dialog does not cancel an already-created payment. Kindwell never receives card numbers, CVV, or verification codes. Paylio receives the donor email.
 
 Set these server-side values (never commit keys):
 
 ```powershell
-$env:ONEPAY_API_KEY = "your-1pay-api-key"
-$env:ONEPAY_WEBHOOK_SECRET = "your-1pay-webhook-secret"
-$env:ONEPAY_CHECKOUT_HOST = "pay.your-domain.com"
+$env:PAYLIO_API_KEY = "your-paylio-api-key"
+$env:PAYLIO_WALLET_ADDRESS = "your-approved-polygon-wallet"
 $env:PUBLIC_BASE_URL = "https://kindwell.example.com"
 ```
 
-Point the 1pay.cx webhook at `/api/onepay/webhook` on your public HTTPS URL. Kindwell verifies the signature and re-checks the payment with 1pay.cx before confirming a gift. Configure your payout destination in the 1pay.cx dashboard.
+The public HTTPS URL must be reachable by Paylio. Approve the payout wallet in Paylio. Kindwell stores each payment's webhook secret privately, verifies the signed callback, and re-fetches its status from Paylio before confirming a gift. Paylio settles to the configured Polygon wallet in USDC; Kindwell does not execute beneficiary payouts.
 
 ## Legacy Paymentwings payments
 
-The following legacy credentials/routes are only for previously created Paymentwings payments; new donation checkouts use 1pay.cx.
+The following legacy credentials/routes are only for previously created Paymentwings payments; new donation checkouts use Paylio.
 
 Create a Paymentwings account and copy your key pair from the dashboard (Settings > API). Configure the server (never commit keys):
 
@@ -98,23 +97,22 @@ Processing fees depend on the donor's country and payment method and are deducte
 ## Configuration and operations
 
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: required for administrator login.
-- `ONEPAY_API_KEY`, `ONEPAY_WEBHOOK_SECRET`, `ONEPAY_CHECKOUT_HOST`: 1pay.cx credentials and branded checkout host required for new payments.
-- `ONEPAY_API_KEY`, `ONEPAY_WEBHOOK_SECRET`: retained only for verifying previous 1pay.cx payments.
-- `PUBLIC_BASE_URL`: publicly reachable HTTPS Kindwell origin used for 1pay.cx return and webhook URLs.
-- Kindwell shows Card and redirects to 1pay.cx, which may display other provider options. Kindwell never asks for or receives card numbers, expiry, CVV, PIN, or one-time codes. The donor's name and email are stored and shown in the admin Currency finance tab and CSV export.
-- `DONATION_CURRENCIES`: configured currencies are limited to 1pay.cx's documented USD, EUR, CAD, INR and GBP; USD is always offered. Non-USD currencies require an available exchange rate. 
+- `PAYLIO_API_KEY`, `PAYLIO_WALLET_ADDRESS`: Paylio API key and approved Polygon payout wallet required for new payments.
+- `PUBLIC_BASE_URL`: publicly reachable HTTPS Kindwell origin used for Paylio return and webhook URLs.
+- Kindwell redirects to Paylio hosted checkout. Kindwell never asks for or receives card numbers, expiry, CVV, PIN, or one-time codes. The donor's name and email are stored and shown in the admin Currency finance tab and CSV export.
+- `DONATION_CURRENCIES`: configured currencies are limited to Paylio's documented USD, EUR, CAD, INR and GBP; USD is always offered. Non-USD currencies require an available exchange rate.
 - `EXCHANGE_RATE_API_URL` (default `https://open.er-api.com/v6/latest/USD`): rate source returning `{ "result": "success", "rates": { ... } }` with USD as base. No key is needed for the default; if you switch to a keyed provider put the URL (including its key) in this environment variable only.
 - `RATE_CACHE_MINUTES` (default 60) and `RATE_MAX_STALE_HOURS` (default 24): rates are cached and stored in the database; if the provider is down, stored rates are used (flagged as stale) until they exceed the maximum age, after which non-USD checkout is paused.
-- The Currency finance tab defaults to the current 1pay.cx key's mode; select All to view historical payments from other providers and modes.
+- The Currency finance tab defaults to the current Paylio key's mode; select All to view historical payments from other providers and modes.
 
 ## Multi-currency accounting
 
 - Each donation keeps the original amount and currency, the exchange rate and the time it was recorded (when checkout started), and the resulting USD equivalent. Historical records are never recalculated with newer rates. Amounts are integer minor units; rates are stored as exact decimal text.
 - The USD equivalent is an **estimate**. Kindwell does not convert or trade money. Charged amount, processor fee and settlement amount are stored only when the payment provider reports them.
-- 1pay.cx handles payouts; configure the payout destination in the 1pay.cx dashboard. Kindwell does not execute payouts.
-- 1pay.cx webhooks use HMAC-SHA256 signatures; payments are re-verified through its authenticated API before being recorded.
+- Paylio settles to the configured Polygon wallet in USDC. Kindwell does not manage or execute beneficiary payouts.
+- Paylio webhooks use per-payment HMAC-SHA256 signatures; payments are re-verified through its authenticated API before being recorded.
 - Refunds are not implemented, so the refunded count only reflects rows whose status is `refunded`.
-- Donor email is sent to 1pay.cx for new payments; the app stores the donor's chosen display name.
+- Donor email is sent to Paylio for new payments; the app stores the donor's chosen display name.
 - Admin endpoints: `GET /api/admin/finance`, `GET /api/admin/finance/payments`, `GET /api/admin/finance/export.csv`; public: `GET /api/rates`.
 - `ASPNETCORE_ENVIRONMENT`: set to `Production` in production.
 - Back up `App_Data/kindwell.db` and `wwwroot/uploads/` together.

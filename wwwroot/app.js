@@ -390,6 +390,7 @@ async function renderHome() {
   try { campaigns = await request("/api/fundraisers"); } catch { campaigns = []; }
   document.title = "Kindwell — Good things grow together";
   appRoot.innerHTML = `${header()}<main id="home"><section class="hero"><div class="hero-inner"><div class="hero-copy"><span class="eyebrow">Good things grow together</span><h1>Together, We Can Make a Difference.</h1><p>When a neighbor needs a hand, a community can change everything. Find a cause close to your heart and help move it forward.</p><form class="search-form" id="search-form" role="search"><svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><label class="sr-only" for="campaign-search">Search fundraisers</label><input id="campaign-search" name="q" placeholder="Try “community garden”" autocomplete="off"><button class="button" type="submit">Search</button></form><div class="hero-chips" aria-label="Browse by category"><span>Popular:</span>${["Medical", "Emergency", "Education", "Environment", "Community"].map(c => `<a href="/fundraisers?category=${encodeURIComponent(c)}">${c}</a>`).join("")}</div><div class="hero-actions"><a class="button" href="/fundraisers">Browse fundraisers</a><a class="button button-ghost" href="/#how-it-works">How it works</a></div><div class="hero-note">Every contribution is handled securely by Paymentwings.</div></div><div class="hero-photo"><img src="https://images.unsplash.com/photo-1531206715517-5c0ba140b2b8?auto=format&fit=crop&w=1200&q=85" alt="Neighbors gather around a shared community project" fetchpriority="high"><div class="photo-caption"><span class="caption-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.5-8 11-8 11Z"/><path d="M12 7v8m-3-3h6"/></svg></span><span class="caption-text">A little help goes a long way<small>Real people. Local impact. Shared hope.</small></span></div></div></div></section><section class="proof-strip" aria-label="Kindwell impact"><div class="proof-inner"><div class="proof-item"><strong>${campaigns.length}</strong><span>active fundraisers</span></div></div></section><section class="section" id="fundraisers"><div class="page-wrap"><div class="section-heading"><div><span class="eyebrow">Causes to care about</span><h2>Stories moving forward</h2></div><p>Meet the people and projects making good things happen, one thoughtful gift at a time.</p></div><button class="worldwide-btn" id="open-filter" type="button" aria-haspopup="dialog">🌐 Happening worldwide <span aria-hidden="true">⌄</span></button><div class="campaign-grid" id="campaign-grid">${campaigns.slice(0, 6).map(card).join("") || `<div class="empty-state">Fundraisers are having trouble loading. Please refresh to try again.</div>`}</div><div class="start-cta"><h3>Have a cause of your own?</h3><p>Tell us your story and we'll help you get started.</p><a class="button" href="/start/1">Start Kindwell fundraiser</a></div></div></section>${lane()}<section class="section categories-section"><div class="page-wrap"><div class="section-heading"><div><span class="eyebrow">Browse by category</span><h2>Find a cause that moves you</h2></div><a class="button view-more-btn" href="/categories">View more <span aria-hidden="true">→</span></a></div><div class="category-grid">${[["Medical","Help with care, recovery and treatment","M12 21s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.5-8 11-8 11Z"],["Emergency","Support neighbors in urgent need","M12 3 2 21h20L12 3Zm0 6v5m0 3v.5"],["Education","Open doors to learning","M3 9l9-5 9 5-9 5-9-5Zm4 3v5c0 0 2.5 2 5 2s5-1 5-2v-5"],["Environment","Protect and restore our shared places","M5 19c0-8 5-13 14-14 0 9-5 14-13 14m0 0c1-4 4-7 8-9"],["Community","Strengthen the places we live","M3 11l9-7 9 7v9H3v-9Zm6 9v-6h6v6"]].map(([n,d,p]) => `<a class="category-tile" href="/fundraisers?category=${n}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="${p}"/></svg><h3>${n}</h3><p>${d}</p></a>`).join("")}</div></div></section><section class="how-section" id="how-it-works"><div class="page-wrap"><div class="how-heading"><span class="eyebrow">Simple by design</span><h2>Giving should feel good.</h2><p>A few easy steps can help a good thing go a little further.</p></div><div class="steps"><article class="step"><span class="step-number">01</span><h3>Find your reason</h3><p>Explore community-led fundraisers and choose a story that matters to you.</p></article><article class="step"><span class="step-number">02</span><h3>Give with confidence</h3><p>Choose an amount and complete your gift through Paymentwings's secure checkout.</p></article><article class="step"><span class="step-number">03</span><h3>Be part of the good</h3><p>Confirmed gifts are recorded transparently and shared with the campaign community.</p></article></div></div></section><section class="section trust-section"><div class="page-wrap"><div class="section-heading"><div><span class="eyebrow">Giving with confidence</span><h2>Built on transparency</h2></div><p>Plain answers about how your gift is handled.</p></div><div class="trust-grid"><article><h3>Secure payments</h3><p>Card details are entered on Paymentwings's hosted checkout and never touch our servers.</p></article><article><h3>Honest totals</h3><p>Only confirmed payments count. Amounts reported from before Kindwell are labeled separately.</p></article><article><h3>Campaign updates</h3><p>Organizers post updates so you can see how a story moves forward.</p></article></div><div class="faq"><details><summary>Is my donation secure?</summary><p>Yes. Payments are processed by Paymentwings over an encrypted connection.</p></details><details><summary>When does a gift appear on a campaign?</summary><p>After Paymentwings confirms the payment, usually within moments.</p></details><details><summary>Who can I contact for help?</summary><p>Email <a href="mailto:hello@kindwell.care">hello@kindwell.care</a>.</p></details></div></div></section><section class="section why-section"><div class="page-wrap"><div class="section-heading"><div><span class="eyebrow">Why Kindwell</span><h2>Giving made simple and safe</h2></div></div><div class="why-grid"><article><h3>Start a fundraiser</h3><p>Have a cause that needs support? <a href="mailto:hello@kindwell.care?subject=Start%20a%20fundraiser">Tell us your story</a> and our team will help you get started.</p></article><article><h3>Share with your people</h3><p>Every fundraiser has its own page you can share by link, message or social media.</p></article><article><h3>Transparent records</h3><p>Every confirmed gift is recorded in a permanent ledger and reported openly.</p></article><article><h3>Friendly support</h3><p>Questions about a gift or a campaign? Our team is a message away at hello@kindwell.care.</p></article></div></div></section><section class="closing-band" id="about"><div class="closing-inner"><div><h2>Care is something we do together.</h2><p>Kindwell brings thoughtful people closer to causes that matter.</p></div><a class="button" href="/#fundraisers">Explore fundraisers <span aria-hidden="true">→</span></a></div></section></main>${footer()}`;
+  document.querySelector("#campaign-grid").insertAdjacentHTML("afterend", `<div class="campaign-more"><a class="text-link" href="/fundraisers">View more <span aria-hidden="true">→</span></a></div>`);
   document.querySelector("#home").insertAdjacentHTML("beforeend", `<section class="community-video-section" aria-labelledby="community-video-title"><div class="page-wrap community-video-inner"><div class="community-video-copy"><span class="eyebrow">Good things grow together</span><h2 id="community-video-title">A little help goes a long way.</h2><p>See how small acts of kindness bring people together.</p><p class="community-video-note">The video plays muted. Use the controls to turn on sound.</p></div><video class="community-video" controls controlslist="nodownload" loop muted playsinline preload="metadata" aria-label="Kindwell community video"><source src="/kindwell-community.mp4" type="video/mp4">Your browser does not support video playback.</video></div></section>`);
   document.querySelector("#open-filter").addEventListener("click", openFilterSheet);
   startLane();
@@ -407,7 +408,7 @@ async function renderHome() {
   }
   const proofItems = document.querySelectorAll(".proof-item");
   document.querySelectorAll(".hero-note, .steps .step:nth-child(2) p, .trust-grid article:first-child p, .faq details p").forEach(element => {
-    element.textContent = element.textContent.replaceAll("Paymentwings", "1pay.cx");
+    element.textContent = element.textContent.replaceAll("Paymentwings", "Paylio");
   });
   document.querySelector(".hero-chips > span").textContent = "Browse:";
   proofItems[0].firstElementChild.textContent = "One act of Kindness Change Lives";
@@ -535,6 +536,7 @@ function openDonation(campaign) {
   const amountOptions = root.querySelector("#amount-options");
   const estimate = root.querySelector("#usd-estimate");
   const customInput = root.querySelector("#custom-amount");
+  customInput.max = "10000";
   let rates = null;
   const unitsPerUsd = code => code === "USD" ? 1 : Number(rates?.currencies.find(item => item.code === code)?.unitsPerUsd);
   const currentMinor = () => { const custom = Number(customInput.value); return custom > 0 ? Math.round(custom * 100) : Number(amountOptions.querySelector(".selected")?.dataset.amount || 0); };
@@ -561,7 +563,7 @@ function openDonation(campaign) {
   root.querySelector(".modal-close").addEventListener("click", closeDialog);
   root.querySelector(".modal-backdrop").addEventListener("click", event => { if (event.target.classList.contains("modal-backdrop")) closeDialog(); });
   const waitForPayment = order => {
-    root.querySelector(".auth-panel").innerHTML = `<button type="button" class="modal-close" aria-label="Close donation window">×</button><h1 id="donate-title">Complete your payment</h1><p>${esc(formatCurrency(Math.round(order.amount * 100), order.currency))} to “${esc(order.campaign)}”</p><p class="secure-copy">Complete your payment in the separate secure 1pay.cx window. Kindwell never receives your card details or verification codes.</p><p id="checkout-status" role="status" aria-live="polite">Waiting for 1pay.cx to confirm your payment.</p><a class="button" href="${esc(order.url)}" target="_blank" rel="noopener noreferrer">Open 1pay.cx checkout</a><button type="button" class="button button-light" id="check-payment">Check payment status</button><button type="button" class="button button-light" id="close-payment">Close</button>`;
+    root.querySelector(".auth-panel").innerHTML = `<button type="button" class="modal-close" aria-label="Close donation window">×</button><h1 id="donate-title">Complete your payment</h1><p>${esc(formatCurrency(Math.round(order.amount * 100), order.currency))} to “${esc(order.campaign)}”</p><p class="secure-copy">Complete your payment in the separate secure Paylio window. Kindwell never receives your card details or verification codes.</p><p id="checkout-status" role="status" aria-live="polite">Waiting for Paylio to confirm your payment.</p><a class="button" href="${esc(order.url)}" target="_blank" rel="noopener noreferrer">Open Paylio checkout</a><button type="button" class="button button-light" id="check-payment">Check payment status</button><button type="button" class="button button-light" id="close-payment">Close</button>`;
     const status = root.querySelector("#checkout-status");
     const checkButton = root.querySelector("#check-payment");
     const checkoutLink = root.querySelector("a.button");
@@ -584,14 +586,14 @@ function openDonation(campaign) {
           if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close();
         } else if (result.failed) {
           finished = true;
-          status.textContent = "1pay.cx could not complete this payment. No gift was recorded.";
+          status.textContent = "Paylio could not complete this payment. No gift was recorded.";
           checkoutLink.remove();
           checkButton.remove();
         } else {
-          status.textContent = "Waiting for 1pay.cx to confirm your payment. Closing this window does not cancel the payment.";
+          status.textContent = "Waiting for Paylio to confirm your payment. Closing this window does not cancel the payment.";
         }
       } catch {
-        if (!closed) status.textContent = "We couldn't check the payment status. You can try again; your gift will only appear after 1pay.cx confirms it.";
+        if (!closed) status.textContent = "We couldn't check the payment status. You can try again; your gift will only appear after Paylio confirms it.";
       } finally {
         checking = false;
         if (!closed && !finished) {
@@ -604,7 +606,7 @@ function openDonation(campaign) {
     root.querySelector(".modal-close").addEventListener("click", closeDialog);
     root.querySelector("#close-payment").addEventListener("click", closeDialog);
     checkButton.addEventListener("click", check);
-    if (!checkoutWindow) status.textContent = "Your browser blocked the 1pay.cx window. Use Open 1pay.cx checkout to continue.";
+    if (!checkoutWindow) status.textContent = "Your browser blocked the Paylio window. Use Open Paylio checkout to continue.";
     pollTimer = setTimeout(check, 5000);
   };
   const cardCheckout = async (amount, button, error) => {
@@ -617,7 +619,7 @@ function openDonation(campaign) {
       if (!result.url || !result.txRef) throw new Error("The payment partner did not return a checkout link. Please try again later.");
       if (checkoutWindow && !checkoutWindow.closed) {
         try { checkoutWindow.location.replace(result.url); }
-        catch (issue) { console.warn("Could not open 1pay.cx checkout window:", issue); checkoutWindow.close(); checkoutWindow = null; }
+        catch (issue) { console.warn("Could not open Paylio checkout window:", issue); checkoutWindow.close(); checkoutWindow = null; }
       } else checkoutWindow = null;
       waitForPayment(result);
     } catch (issue) {
@@ -632,6 +634,7 @@ function openDonation(campaign) {
     const form = root.querySelector("#donation-form");
     const error = root.querySelector("#donate-error");
     if (!(amount > 0)) { error.textContent = "Please choose or enter a gift amount."; return; }
+    if (amount > 1000000) { error.textContent = "Paylio accepts amounts up to 10,000 in the selected currency."; return; }
     error.textContent = "";
     cardCheckout(amount, form.querySelector(".button"), error);
   });
