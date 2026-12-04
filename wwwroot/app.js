@@ -408,7 +408,7 @@ async function renderHome() {
   }
   const proofItems = document.querySelectorAll(".proof-item");
   document.querySelectorAll(".hero-note, .steps .step:nth-child(2) p, .trust-grid article:first-child p, .faq details p").forEach(element => {
-    element.textContent = element.textContent.replaceAll("Paymentwings", "Paylio");
+    element.textContent = element.textContent.replaceAll("Paymentwings", "1pay.cx");
   });
   document.querySelector(".hero-chips > span").textContent = "Browse:";
   proofItems[0].firstElementChild.textContent = "One act of Kindness Change Lives";
@@ -536,7 +536,6 @@ function openDonation(campaign) {
   const amountOptions = root.querySelector("#amount-options");
   const estimate = root.querySelector("#usd-estimate");
   const customInput = root.querySelector("#custom-amount");
-  customInput.max = "10000";
   let rates = null;
   const unitsPerUsd = code => code === "USD" ? 1 : Number(rates?.currencies.find(item => item.code === code)?.unitsPerUsd);
   const currentMinor = () => { const custom = Number(customInput.value); return custom > 0 ? Math.round(custom * 100) : Number(amountOptions.querySelector(".selected")?.dataset.amount || 0); };
@@ -563,7 +562,7 @@ function openDonation(campaign) {
   root.querySelector(".modal-close").addEventListener("click", closeDialog);
   root.querySelector(".modal-backdrop").addEventListener("click", event => { if (event.target.classList.contains("modal-backdrop")) closeDialog(); });
   const waitForPayment = order => {
-    root.querySelector(".auth-panel").innerHTML = `<button type="button" class="modal-close" aria-label="Close donation window">×</button><h1 id="donate-title">Complete your payment</h1><p>${esc(formatCurrency(Math.round(order.amount * 100), order.currency))} to “${esc(order.campaign)}”</p><p class="secure-copy">Complete your payment in the separate secure Paylio window. Kindwell never receives your card details or verification codes.</p><p id="checkout-status" role="status" aria-live="polite">Waiting for Paylio to confirm your payment.</p><a class="button" href="${esc(order.url)}" target="_blank" rel="noopener noreferrer">Open Paylio checkout</a><button type="button" class="button button-light" id="check-payment">Check payment status</button><button type="button" class="button button-light" id="close-payment">Close</button>`;
+    root.querySelector(".auth-panel").innerHTML = `<button type="button" class="modal-close" aria-label="Close donation window">×</button><h1 id="donate-title">Complete your payment</h1><p>${esc(formatCurrency(Math.round(order.amount * 100), order.currency))} to “${esc(order.campaign)}”</p><p class="secure-copy">Complete your payment in the separate secure 1pay.cx window. Kindwell never receives your card details or verification codes.</p><p id="checkout-status" role="status" aria-live="polite">Waiting for 1pay.cx to confirm your payment.</p><a class="button" href="${esc(order.url)}" target="_blank" rel="noopener noreferrer">Open 1pay.cx checkout</a><button type="button" class="button button-light" id="check-payment">Check payment status</button><button type="button" class="button button-light" id="close-payment">Close</button>`;
     const status = root.querySelector("#checkout-status");
     const checkButton = root.querySelector("#check-payment");
     const checkoutLink = root.querySelector("a.button");
@@ -586,14 +585,14 @@ function openDonation(campaign) {
           if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close();
         } else if (result.failed) {
           finished = true;
-          status.textContent = "Paylio could not complete this payment. No gift was recorded.";
+          status.textContent = "1pay.cx could not complete this payment. No gift was recorded.";
           checkoutLink.remove();
           checkButton.remove();
         } else {
-          status.textContent = "Waiting for Paylio to confirm your payment. Closing this window does not cancel the payment.";
+          status.textContent = "Waiting for 1pay.cx to confirm your payment. Closing this window does not cancel the payment.";
         }
       } catch {
-        if (!closed) status.textContent = "We couldn't check the payment status. You can try again; your gift will only appear after Paylio confirms it.";
+        if (!closed) status.textContent = "We couldn't check the payment status. You can try again; your gift will only appear after 1pay.cx confirms it.";
       } finally {
         checking = false;
         if (!closed && !finished) {
@@ -606,7 +605,7 @@ function openDonation(campaign) {
     root.querySelector(".modal-close").addEventListener("click", closeDialog);
     root.querySelector("#close-payment").addEventListener("click", closeDialog);
     checkButton.addEventListener("click", check);
-    if (!checkoutWindow) status.textContent = "Your browser blocked the Paylio window. Use Open Paylio checkout to continue.";
+    if (!checkoutWindow) status.textContent = "Your browser blocked the 1pay.cx window. Use Open 1pay.cx checkout to continue.";
     pollTimer = setTimeout(check, 5000);
   };
   const cardCheckout = async (amount, button, error) => {
@@ -619,7 +618,7 @@ function openDonation(campaign) {
       if (!result.url || !result.txRef) throw new Error("The payment partner did not return a checkout link. Please try again later.");
       if (checkoutWindow && !checkoutWindow.closed) {
         try { checkoutWindow.location.replace(result.url); }
-        catch (issue) { console.warn("Could not open Paylio checkout window:", issue); checkoutWindow.close(); checkoutWindow = null; }
+        catch (issue) { console.warn("Could not open 1pay.cx checkout window:", issue); checkoutWindow.close(); checkoutWindow = null; }
       } else checkoutWindow = null;
       waitForPayment(result);
     } catch (issue) {
@@ -634,7 +633,6 @@ function openDonation(campaign) {
     const form = root.querySelector("#donation-form");
     const error = root.querySelector("#donate-error");
     if (!(amount > 0)) { error.textContent = "Please choose or enter a gift amount."; return; }
-    if (amount > 1000000) { error.textContent = "Paylio accepts amounts up to 10,000 in the selected currency."; return; }
     error.textContent = "";
     cardCheckout(amount, form.querySelector(".button"), error);
   });

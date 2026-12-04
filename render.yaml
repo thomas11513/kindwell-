@@ -15,9 +15,13 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      - key: PAYLIO_API_KEY
+      - key: ONEPAY_API_KEY
         sync: false
-      - key: PAYLIO_WALLET_ADDRESS
+      - key: ONEPAY_WEBHOOK_SECRET
+        sync: false
+      - key: ONEPAY_CHECKOUT_HOST
+        sync: false
+      - key: PAYLIO_API_KEY
         sync: false
       - key: PAYMENTWINGS_PUBLIC_KEY
         sync: false

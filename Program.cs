@@ -80,14 +80,13 @@ builder.Services.AddAuthorization(options => options.AddPolicy("Administrator", 
 
 var paymentwingsHttp = new HttpClient { BaseAddress = new Uri("https://api.paymentwings.com"), Timeout = TimeSpan.FromSeconds(20) };
 var paylioHttp = new HttpClient { BaseAddress = new Uri("https://paylio.org/api/v1/"), Timeout = TimeSpan.FromSeconds(20) };
+var onePayHttp = new HttpClient { BaseAddress = new Uri("https://api.1pay.cx/"), Timeout = TimeSpan.FromSeconds(20) };
 var app = builder.Build();
 using var socialImages = new SocialImages(app.Environment);
 using var socialVideos = new SocialVideos(socialImages);
 await InitializeDatabase();
 await EnsureCommunityFundraiser();
-var paylioCurrencies = new[] { "USD", "EUR", "CAD", "INR", "GBP" };
-IReadOnlyList<string> donationCurrencies = CurrencyRules.ParseAllowed(Environment.GetEnvironmentVariable("DONATION_CURRENCIES"))
-    .Where(paylioCurrencies.Contains).ToList();
+IReadOnlyList<string> donationCurrencies = CurrencyRules.ParseAllowed(Environment.GetEnvironmentVariable("DONATION_CURRENCIES"));
 if (donationCurrencies.Count == 0) donationCurrencies = ["USD"];
 var rateCacheMinutes = int.TryParse(Environment.GetEnvironmentVariable("RATE_CACHE_MINUTES"), out var configuredCache) ? Math.Clamp(configuredCache, 1, 1440) : 60;
 var rateMaxStaleHours = int.TryParse(Environment.GetEnvironmentVariable("RATE_MAX_STALE_HOURS"), out var configuredStale) ? Math.Clamp(configuredStale, 1, 168) : 24;
@@ -1240,10 +1239,13 @@ admin.MapDelete("/fundraisers/{id:long}", async (long id, HttpContext context, I
 app.MapPost("/api/donations/checkout", async (HttpContext context, IAntiforgery antiforgery, CancellationToken cancellationToken) =>
 {
     if (!await IsValidRequestToken(context, antiforgery)) return Results.BadRequest(new { error = "Please refresh and try again." });
-    var apiKey = Environment.GetEnvironmentVariable("PAYLIO_API_KEY")?.Trim();
-    var wallet = Environment.GetEnvironmentVariable("PAYLIO_WALLET_ADDRESS")?.Trim();
-    if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(wallet))
-        return Results.Problem("Paylio checkout is not fully configured. Please try again later.", statusCode: 503);
+    var apiKey = Environment.GetEnvironmentVariable("ONEPAY_API_KEY")?.Trim();
+    var webhookSecret = Environment.GetEnvironmentVariable("ONEPAY_WEBHOOK_SECRET");
+    var checkoutHost = Environment.GetEnvironmentVariable("ONEPAY_CHECKOUT_HOST")?.Trim().TrimEnd('.').ToLowerInvariant();
+    if (string.IsNullOrWhiteSpace(checkoutHost)) checkoutHost = "1pay.cx";
+    if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(webhookSecret)
+        || Uri.CheckHostName(checkoutHost) == UriHostNameType.Unknown || checkoutHost.Contains('/') || checkoutHost.Contains(':'))
+        return Results.Problem("1pay.cx hosted checkout is not fully configured. Please try again later.", statusCode: 503);
     using var payload = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: cancellationToken);
     var root = payload.RootElement;
     var slug = root.TryGetProperty("slug", out var slugValue) ? slugValue.GetString()?.Trim() : null;
@@ -1255,7 +1257,6 @@ app.MapPost("/api/donations/checkout", async (HttpContext context, IAntiforgery 
     if (slug is null || donorName.Length > 80) return Results.BadRequest(new { error = "Check your details and try again." });
     if (!donationCurrencies.Contains(currency)) return Results.BadRequest(new { error = "That currency isn't available for donations." });
     if (!IsValidEmail(donorEmail)) return Results.BadRequest(new { error = "Enter a valid email address for your payment receipt." });
-    if (amount is < 1 or > 1000000) return Results.BadRequest(new { error = "Paylio accepts amounts up to 10,000 in the selected currency." });
 
     RateSnapshot? rates = null;
     var unitsPerUsd = 1m;
@@ -1272,7 +1273,7 @@ app.MapPost("/api/donations/checkout", async (HttpContext context, IAntiforgery 
     var origin = configuredOrigin?.TrimEnd('/');
     if (!Uri.TryCreate(origin, UriKind.Absolute, out var publicUri) || publicUri.Scheme != Uri.UriSchemeHttps
         || !string.IsNullOrEmpty(publicUri.UserInfo) || publicUri.AbsolutePath != "/" || !string.IsNullOrEmpty(publicUri.Query) || !string.IsNullOrEmpty(publicUri.Fragment))
-        return Results.Problem("A public HTTPS PUBLIC_BASE_URL is required for Paylio checkout and webhooks.", statusCode: 503);
+        return Results.Problem("A public HTTPS PUBLIC_BASE_URL is required for 1pay.cx checkout and webhooks.", statusCode: 503);
 
     await using var db = await OpenDatabase(cancellationToken);
     await using var fundraiserCommand = db.CreateCommand();
@@ -1299,7 +1300,7 @@ app.MapPost("/api/donations/checkout", async (HttpContext context, IAntiforgery 
     insert.Parameters.AddWithValue("$rate_at", rates is null ? DBNull.Value : rates.FetchedAt.ToString("O"));
     insert.Parameters.AddWithValue("$rate_source", rates is null ? DBNull.Value : rates.Source);
     insert.Parameters.AddWithValue("$mode", CurrentMode());
-    insert.Parameters.AddWithValue("$provider", "paylio");
+    insert.Parameters.AddWithValue("$provider", "onepay");
     insert.Parameters.AddWithValue("$name", donorName.Length == 0 ? "Kind donor" : donorName);
     insert.Parameters.AddWithValue("$anonymous", anonymous ? 1 : 0);
     insert.Parameters.AddWithValue("$tx_ref", txRef);
@@ -1309,53 +1310,101 @@ app.MapPost("/api/donations/checkout", async (HttpContext context, IAntiforgery 
 
     try
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "wallet")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "v1/payments")
         {
             Content = JsonContent.Create(new
             {
-                address = wallet,
-                callback = $"{origin}/api/paylio/webhook?ref={txRef}",
-                amount = (amount / 100m).ToString("0.00", CultureInfo.InvariantCulture),
+                amount = amount / 100m,
                 currency,
                 email = donorEmail,
-                note = $"Kindwell {txRef}",
-                returnUrl = $"{origin}/thank-you?tx_ref={txRef}"
+                productName = $"Kindwell donation: {title}",
+                reference = txRef,
+                redirectUrl = $"{origin}/thank-you?tx_ref={txRef}",
+                notifyUrl = $"{origin}/api/onepay/webhook",
+                method = "card"
             })
         };
-        request.Headers.Add("X-API-Key", apiKey);
-        using var response = await paylioHttp.SendAsync(request, cancellationToken);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+        request.Headers.Add("Idempotency-Key", txRef);
+        using var response = await onePayHttp.SendAsync(request, cancellationToken);
         using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         var data = result.RootElement;
-        var transactionId = data.TryGetProperty("payment_id", out var idValue) ? idValue.GetString() : null;
-        var secret = data.TryGetProperty("ipn_token", out var secretValue) ? secretValue.GetString() : null;
-        var checkoutLink = data.TryGetProperty("checkout_url", out var urlValue) ? urlValue.GetString() : null;
+        var transactionId = data.TryGetProperty("id", out var idValue) ? idValue.GetString() : null;
+        var checkoutLink = data.TryGetProperty("url", out var urlValue) ? urlValue.GetString() : null;
         if (!response.IsSuccessStatusCode || string.IsNullOrWhiteSpace(transactionId)
-            || string.IsNullOrWhiteSpace(secret)
             || !Uri.TryCreate(checkoutLink, UriKind.Absolute, out var checkoutUri)
             || checkoutUri.Scheme != Uri.UriSchemeHttps
-            || !checkoutUri.Host.Equals("paylio.org", StringComparison.OrdinalIgnoreCase)
+            || !checkoutUri.Host.Equals(checkoutHost, StringComparison.OrdinalIgnoreCase)
             || !checkoutUri.IsDefaultPort || !string.IsNullOrEmpty(checkoutUri.UserInfo))
         {
-            app.Logger.LogWarning("Paylio rejected checkout for {Currency} (HTTP {Status}).", currency, (int)response.StatusCode);
-            throw new HttpRequestException("Paylio did not return a valid checkout link and payment details.");
+            app.Logger.LogWarning("1pay.cx rejected checkout for {Currency} (HTTP {Status}).", currency, (int)response.StatusCode);
+            throw new HttpRequestException("1pay.cx did not return a checkout link for the configured host.");
         }
         await using var save = db.CreateCommand();
-        save.CommandText = "UPDATE donations SET provider_transaction_id=$tid,provider_secret=$secret WHERE id=$id";
+        save.CommandText = "UPDATE donations SET provider_transaction_id=$tid WHERE id=$id";
         save.Parameters.AddWithValue("$tid", transactionId);
-        save.Parameters.AddWithValue("$secret", secret);
         save.Parameters.AddWithValue("$id", donationId);
         await save.ExecuteNonQueryAsync(cancellationToken);
-        return Results.Ok(new { url = checkoutLink, txRef, amount = amount / 100m, currency, campaign = title, provider = "Paylio" });
+        return Results.Ok(new { url = checkoutLink, txRef, amount = amount / 100m, currency, campaign = title, provider = "1pay.cx" });
     }
     catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
     {
-        app.Logger.LogWarning(ex, "Could not create Paylio checkout for {TxRef}.", txRef);
-        await using var markFailed = db.CreateCommand();
-        markFailed.CommandText = "UPDATE donations SET status='failed' WHERE id=$id AND status='pending'";
-        markFailed.Parameters.AddWithValue("$id", donationId);
-        await markFailed.ExecuteNonQueryAsync(CancellationToken.None);
-        return Results.Problem($"We couldn't start secure card checkout in {currency}. No payment was taken. Please try again shortly.", statusCode: 502);
+        app.Logger.LogWarning(ex, "Could not create 1pay.cx checkout for {TxRef}.", txRef);
+        return Results.Problem($"We couldn't confirm whether checkout was created. Contact support with reference {txRef} before trying again.", statusCode: 502);
     }
+});
+
+app.MapPost("/api/onepay/webhook", async (HttpRequest request, CancellationToken cancellationToken) =>
+{
+    var signingSecret = Environment.GetEnvironmentVariable("ONEPAY_WEBHOOK_SECRET");
+    if (string.IsNullOrWhiteSpace(signingSecret)) return Results.Problem("1pay.cx webhook verification is not configured.", statusCode: 503);
+    if (request.ContentLength > 65_536) return Results.BadRequest();
+    string rawBody;
+    using (var bodyReader = new StreamReader(request.Body, Encoding.UTF8, false, 4096, true)) rawBody = await bodyReader.ReadToEndAsync(cancellationToken);
+    if (rawBody.Length > 65_536) return Results.BadRequest();
+
+    var signature = request.Headers["X-1Pay-Signature-v2"].ToString();
+    var match = System.Text.RegularExpressions.Regex.Match(signature, "^t=([0-9]+),v1=([a-f0-9]{64})$");
+    var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    if (!match.Success || !long.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var timestamp)
+        || timestamp < now - 300 || timestamp > now + 300)
+        return Results.Unauthorized();
+    var expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(signingSecret), Encoding.UTF8.GetBytes($"{timestamp}.{rawBody}"))).ToLowerInvariant();
+    if (!SecureEquals(match.Groups[2].Value, expected))
+    {
+        app.Logger.LogWarning("Rejected 1pay.cx webhook with an invalid signature.");
+        return Results.Unauthorized();
+    }
+
+    string? eventName, transactionId;
+    try
+    {
+        using var body = JsonDocument.Parse(rawBody);
+        var root = body.RootElement;
+        eventName = root.TryGetProperty("event", out var eventValue) && eventValue.ValueKind == JsonValueKind.String ? eventValue.GetString() : null;
+        transactionId = root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+            && data.TryGetProperty("paymentId", out var idValue) && idValue.ValueKind == JsonValueKind.String ? idValue.GetString() : null;
+    }
+    catch (JsonException) { return Results.BadRequest(); }
+    if (eventName == "webhook.test") return Results.Ok();
+    if (eventName != "payment.paid") return Results.Ok();
+    if (string.IsNullOrWhiteSpace(transactionId)) return Results.BadRequest();
+
+    string? txRef;
+    await using (var db = await OpenDatabase(cancellationToken))
+    {
+        await using var lookup = db.CreateCommand();
+        lookup.CommandText = "SELECT provider_session_id FROM donations WHERE provider='onepay' AND provider_transaction_id=$id";
+        lookup.Parameters.AddWithValue("$id", transactionId);
+        txRef = await lookup.ExecuteScalarAsync(cancellationToken) as string;
+    }
+    if (string.IsNullOrWhiteSpace(txRef))
+    {
+        app.Logger.LogWarning("No donation found for 1pay.cx payment {PaymentId}.", transactionId);
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+    var outcome = await ConfirmDonationPayment(txRef, cancellationToken);
+    return outcome == "unverified" ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok();
 });
 
 app.MapPost("/api/paylio/webhook", async (HttpRequest request, CancellationToken cancellationToken) =>
@@ -1534,7 +1583,7 @@ admin.MapGet("/finance", async (string? mode, CancellationToken cancellationToke
     {
         mode = scope.Filter ?? "all",
         configuredMode = CurrentMode(),
-        note = "usdEquivalent values are estimates: the donor's currency amount multiplied by the exchange rate recorded when checkout started. They are not money converted or received in USD. Settlement figures are what Paymentwings reported for each transaction.",
+        note = "usdEquivalent values are estimates: the donor's currency amount multiplied by the exchange rate recorded when checkout started. They are not money converted or received in USD. Settlement figures are reported by the payment provider when available.",
         lifetime = new { usdEquivalent = Number(lifetime[0]), count = Number(lifetime[1]) },
         today = new { usdEquivalent = Number(today[0]), count = Number(today[1]) },
         last7Days = new { usdEquivalent = Number(week[0]), count = Number(week[1]) },
@@ -1555,7 +1604,7 @@ admin.MapGet("/finance", async (string? mode, CancellationToken cancellationToke
         currencyConversion = new
         {
             enabled = false,
-            explanation = "Kindwell only records USD equivalents. It never converts or trades funds. Settlement currency and any conversion are governed by your Paymentwings account settings; ask Paymentwings to enable the settlement currency you need."
+            explanation = "Kindwell only records USD equivalents. It never converts or trades funds. Settlement currency and any conversion are governed by your payment provider."
         }
     });
 });
@@ -1843,12 +1892,8 @@ async Task EnsureCommunityFundraiser()
 
 string CurrentMode()
 {
-    var paylioKey = Environment.GetEnvironmentVariable("PAYLIO_API_KEY");
-    if (!string.IsNullOrWhiteSpace(paylioKey))
-        return paylioKey.Contains("test", StringComparison.OrdinalIgnoreCase) ? "test" : "live";
-    // Paymentwings issues separate sandbox and live key pairs; sandbox keys run in test mode automatically.
-    var key = Environment.GetEnvironmentVariable("PAYMENTWINGS_SECRET_KEY");
-    return string.IsNullOrWhiteSpace(key) || key.Contains("test", StringComparison.OrdinalIgnoreCase) || key.Contains("sandbox", StringComparison.OrdinalIgnoreCase) ? "test" : "live";
+    var key = Environment.GetEnvironmentVariable("ONEPAY_API_KEY");
+    return string.IsNullOrWhiteSpace(key) || key.Contains("test", StringComparison.OrdinalIgnoreCase) ? "test" : "live";
 }
 
 ModeScope ResolveMode(string? mode) => mode?.ToLowerInvariant() switch
@@ -1930,10 +1975,10 @@ async Task<string> ConfirmDonationPayment(string txRef, CancellationToken cancel
 {
     await using var db = await OpenDatabase(cancellationToken);
     await using var getDonation = db.CreateCommand();
-    getDonation.CommandText = "SELECT id,fundraiser_id,amount,status,currency,COALESCE(original_amount_minor,amount),provider_transaction_id,provider FROM donations WHERE provider_session_id=$tx_ref";
+    getDonation.CommandText = "SELECT id,fundraiser_id,amount,status,currency,COALESCE(original_amount_minor,amount),provider_transaction_id,provider,provider_mode FROM donations WHERE provider_session_id=$tx_ref";
     getDonation.Parameters.AddWithValue("$tx_ref", txRef);
     long donationId, fundraiserId, amount, originalMinor;
-    string status, donationCurrency, provider;
+    string status, donationCurrency, provider, providerMode;
     string? providerTransactionId;
     await using (var donationReader = await getDonation.ExecuteReaderAsync(cancellationToken))
     {
@@ -1946,6 +1991,7 @@ async Task<string> ConfirmDonationPayment(string txRef, CancellationToken cancel
         originalMinor = donationReader.GetInt64(5);
         providerTransactionId = donationReader.IsDBNull(6) ? null : donationReader.GetString(6);
         provider = donationReader.GetString(7);
+        providerMode = donationReader.IsDBNull(8) ? "" : donationReader.GetString(8);
     }
     if (status is "succeeded" or "failed") return status;
     if (string.IsNullOrWhiteSpace(providerTransactionId)) return "pending";
@@ -1955,7 +2001,39 @@ async Task<string> ConfirmDonationPayment(string txRef, CancellationToken cancel
     string verifiedRef;
     long? chargedMinor, feeMinor, settledMinor;
     string? settlementCurrency;
-    if (provider == "paylio")
+    if (provider == "onepay")
+    {
+        var apiKey = Environment.GetEnvironmentVariable("ONEPAY_API_KEY");
+        if (string.IsNullOrWhiteSpace(apiKey)) return "unverified";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/payments/{Uri.EscapeDataString(providerTransactionId)}");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            using var response = await onePayHttp.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode) return response.StatusCode == System.Net.HttpStatusCode.NotFound ? "pending" : "unverified";
+            using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var data = result.RootElement;
+            string? Text(string name) => data.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : null;
+            verifiedStatus = Text("status") ?? "";
+            verifiedRef = Text("id") ?? "";
+            var orderRef = Text("reference");
+            var livemode = data.TryGetProperty("livemode", out var liveValue) && liveValue.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? liveValue.GetBoolean() : (bool?)null;
+            if (orderRef != txRef || livemode != (providerMode == "live") || providerMode is not ("live" or "test")) return "unverified";
+            verifiedCurrency = Text("currency") ?? "";
+            verifiedAmount = decimal.TryParse(Text("baseAmount") ?? Text("amount"), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedAmount) ? parsedAmount : -1;
+            chargedMinor = null;
+            feeMinor = null;
+            settledMinor = null;
+            settlementCurrency = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            app.Logger.LogWarning(ex, "Could not verify 1pay.cx transaction {TxRef}.", txRef);
+            return "unverified";
+        }
+    }
+    else if (provider == "paylio")
     {
         var apiKey = Environment.GetEnvironmentVariable("PAYLIO_API_KEY");
         if (string.IsNullOrWhiteSpace(apiKey)) return "unverified";
