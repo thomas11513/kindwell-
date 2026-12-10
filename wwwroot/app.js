@@ -82,14 +82,14 @@ function createDemoExampleGenerator(random = Math.random) {
 
 async function renderPaymentDemo() {
   document.title = "Payment activity simulation | Kindwell";
-  appRoot.innerHTML = `${header()}<main class="page-wrap page-shell payment-demo"><span class="demo-label"><span class="live-demo-dot" aria-hidden="true"></span>Live payment</span><h1>Payment activity</h1><section class="demo-panel" aria-label="Fictional payment activity"><div id="demo-feed" aria-live="polite"></div></section></main>${footer()}`;
+  appRoot.innerHTML = `${header()}<main class="page-wrap page-shell payment-demo"><span class="demo-label"><span class="live-demo-dot" aria-hidden="true"></span>Live payment <span>SIMULATION ONLY</span></span><h1>Payment activity</h1><section class="demo-panel" aria-label="Fictional payment activity"><div id="demo-feed" aria-live="polite"></div></section></main>${footer()}`;
   setupMenu();
   const feed = document.querySelector("#demo-feed");
   const nextExample = createDemoExampleGenerator();
   const addExample = (ageMilliseconds = 0) => {
     const { name, amount } = nextExample();
     const createdAt = performance.now() - ageMilliseconds;
-    feed.insertAdjacentHTML("afterbegin", `<article class="demo-event" data-created-at="${createdAt}"><span><strong>${esc(name)}</strong> donated <strong>${money(amount * 100)}</strong><small> Donation confirmed </small></span><span class="demo-event-time" aria-live="off">${demoElapsedTime(ageMilliseconds)}</span></article>`);
+    feed.insertAdjacentHTML("afterbegin", `<article class="demo-event" data-created-at="${createdAt}"><span><strong>${esc(name)}</strong> donated <strong>${money(amount * 100)}</strong><small>Fictional example</small><small>Donation confirmed</small></span><span class="demo-event-time" aria-live="off">${demoElapsedTime(ageMilliseconds)}</span></article>`);
     while (feed.children.length > PAYMENT_ACTIVITY_LIMIT) feed.lastElementChild.remove();
   };
   for (let i = PAYMENT_ACTIVITY_LIMIT - 1; i >= 0; i--) addExample(i * 12000);
@@ -1334,6 +1334,8 @@ async function renderStart(step) {
     { key: "category", title: "What is your fundraiser for?", hint: "Pick the category that fits best.", field: () => `<label for="a">Category</label><select id="a" required><option value="">Choose a category</option>${CATEGORY_NAMES.map(c => `<option>${c}</option>`).join("")}</select>` },
     { key: "beneficiary", title: "Who are you raising money for?", hint: "This helps us understand your story.", field: () => `<label for="a">Beneficiary</label><select id="a" required><option value="">Choose one</option>${["Myself", "My family", "A friend or someone I know", "A community or charity"].map(c => `<option>${c}</option>`).join("")}</select>` },
     { key: "reason", title: "Why do you want to start fundraising?", hint: "Share what happened and how the money will help.", field: () => `<label for="a">Your reason</label><textarea id="a" maxlength="2000" minlength="20" required placeholder="Tell us your story…"></textarea>` },
+    { key: "fundsPlan", title: "How will the funds be used?", hint: "Share the main costs or needs the donations will cover.", field: () => `<label for="a">Planned use of funds</label><textarea id="a" maxlength="1500" minlength="20" required placeholder="For example: supplies, treatment, transport, or project costs…"></textarea>` },
+    { key: "updatesPlan", title: "How will you keep supporters updated?", hint: "Let us know how you plan to share progress and show the impact of donations.", field: () => `<label for="a">Your update plan</label><textarea id="a" maxlength="1000" minlength="20" required placeholder="For example: regular updates, photos, or receipts…"></textarea>` },
     { key: "goal", title: "How much do you hope to raise?", hint: "Enter your goal in US dollars. You can change it later.", field: () => `<label for="a">Goal (USD)</label><input id="a" type="number" min="1" max="100000000" step="1" inputmode="numeric" required placeholder="5000">` },
     { key: "contact", title: "Where can we reach you?", hint: "We'll use this to follow up about your fundraiser.", field: () => `<label for="a">Your name</label><input id="a" maxlength="80" autocomplete="name" required><label for="b">Email</label><input id="b" type="email" maxlength="254" autocomplete="email" required placeholder="you@example.com"><label for="c">When would you like to start?</label><select id="c" required><option value="">Choose one</option>${["Right away", "Within a month", "Just exploring"].map(c => `<option>${c}</option>`).join("")}</select>` }
   ];

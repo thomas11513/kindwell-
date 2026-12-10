@@ -932,11 +932,11 @@ admin.MapGet("/start-requests", async (CancellationToken cancellationToken) =>
 {
     await using var db = await OpenDatabase(cancellationToken);
     await using var command = db.CreateCommand();
-    command.CommandText = "SELECT id,category,beneficiary,reason,goal_usd,timeline,name,email,created_at FROM start_requests ORDER BY id DESC LIMIT 200";
+    command.CommandText = "SELECT id,category,beneficiary,reason,funds_plan,updates_plan,goal_usd,timeline,name,email,created_at FROM start_requests ORDER BY id DESC LIMIT 200";
     await using var reader = await command.ExecuteReaderAsync(cancellationToken);
     var rows = new List<object>();
     while (await reader.ReadAsync(cancellationToken))
-        rows.Add(new { id = reader.GetInt64(0), category = reader.GetString(1), beneficiary = reader.GetString(2), reason = reader.GetString(3), goalUsd = reader.GetInt64(4), timeline = reader.GetString(5), name = reader.GetString(6), email = reader.GetString(7), createdAt = reader.GetString(8) });
+        rows.Add(new { id = reader.GetInt64(0), category = reader.GetString(1), beneficiary = reader.GetString(2), reason = reader.GetString(3), fundsPlan = reader.GetString(4), updatesPlan = reader.GetString(5), goalUsd = reader.GetInt64(6), timeline = reader.GetString(7), name = reader.GetString(8), email = reader.GetString(9), createdAt = reader.GetString(10) });
     return Results.Ok(rows);
 });
 admin.MapGet("/overview", async () =>
@@ -1504,19 +1504,23 @@ app.MapPost("/api/start-requests", async (HttpContext context, IAntiforgery anti
         var beneficiaries = new[] { "Myself", "My family", "A friend or someone I know", "A community or charity" };
         var timelines = new[] { "Right away", "Within a month", "Just exploring" };
         var category = Str("category"); var beneficiary = Str("beneficiary"); var reason = Str("reason");
+        var fundsPlan = Str("fundsPlan"); var updatesPlan = Str("updatesPlan");
         var timeline = Str("timeline"); var name = Str("name"); var email = Str("email");
         var goal = payload.RootElement.TryGetProperty("goal", out var g) && g.TryGetInt64(out var parsedGoal) ? parsedGoal : 0;
         if (!fundraiserCategories.Contains(category, StringComparer.Ordinal)) return Results.BadRequest(new { error = "Choose what the fundraiser is for." });
         if (!beneficiaries.Contains(beneficiary, StringComparer.Ordinal)) return Results.BadRequest(new { error = "Choose who you are raising money for." });
         if (reason.Length is < 20 or > 2000) return Results.BadRequest(new { error = "Tell us a little more about why (20 to 2000 characters)." });
+        if (fundsPlan.Length is < 20 or > 1500) return Results.BadRequest(new { error = "Describe how you plan to use the funds (20 to 1500 characters)." });
+        if (updatesPlan.Length is < 20 or > 1000) return Results.BadRequest(new { error = "Describe how you plan to keep supporters updated (20 to 1000 characters)." });
         if (goal is < 1 or > 100_000_000) return Results.BadRequest(new { error = "Enter a goal between $1 and $100,000,000." });
         if (!timelines.Contains(timeline, StringComparer.Ordinal)) return Results.BadRequest(new { error = "Choose when you'd like to start." });
         if (name.Length is 0 or > 80) return Results.BadRequest(new { error = "Enter your name." });
         if (!IsValidEmail(email)) return Results.BadRequest(new { error = "Enter a valid email address." });
         await using var db = await OpenDatabase(cancellationToken);
         await using var insert = db.CreateCommand();
-        insert.CommandText = "INSERT INTO start_requests(category,beneficiary,reason,goal_usd,timeline,name,email,created_at) VALUES($c,$b,$r,$g,$t,$n,$e,$d)";
+        insert.CommandText = "INSERT INTO start_requests(category,beneficiary,reason,funds_plan,updates_plan,goal_usd,timeline,name,email,created_at) VALUES($c,$b,$r,$f,$u,$g,$t,$n,$e,$d)";
         insert.Parameters.AddWithValue("$c", category); insert.Parameters.AddWithValue("$b", beneficiary); insert.Parameters.AddWithValue("$r", reason);
+        insert.Parameters.AddWithValue("$f", fundsPlan); insert.Parameters.AddWithValue("$u", updatesPlan);
         insert.Parameters.AddWithValue("$g", goal); insert.Parameters.AddWithValue("$t", timeline); insert.Parameters.AddWithValue("$n", name);
         insert.Parameters.AddWithValue("$e", email); insert.Parameters.AddWithValue("$d", DateTimeOffset.UtcNow.ToString("O"));
         await insert.ExecuteNonQueryAsync(cancellationToken);
@@ -1665,7 +1669,7 @@ async Task InitializeDatabase()
         CREATE TABLE IF NOT EXISTS payment_demo_snapshots(fundraiser_id INTEGER PRIMARY KEY REFERENCES fundraisers(id) ON DELETE CASCADE,starting_amount INTEGER NOT NULL,goal INTEGER NOT NULL,started_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,email TEXT NOT NULL UNIQUE,name TEXT NOT NULL,password_hash TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS password_resets(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS start_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,category TEXT NOT NULL,beneficiary TEXT NOT NULL,reason TEXT NOT NULL,goal_usd INTEGER NOT NULL,timeline TEXT NOT NULL,name TEXT NOT NULL,email TEXT NOT NULL,created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS start_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,category TEXT NOT NULL,beneficiary TEXT NOT NULL,reason TEXT NOT NULL,funds_plan TEXT NOT NULL DEFAULT '',updates_plan TEXT NOT NULL DEFAULT '',goal_usd INTEGER NOT NULL,timeline TEXT NOT NULL,name TEXT NOT NULL,email TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS donations(id INTEGER PRIMARY KEY AUTOINCREMENT,fundraiser_id INTEGER NOT NULL REFERENCES fundraisers(id) ON DELETE CASCADE,amount INTEGER NOT NULL,donor_name TEXT NOT NULL,is_anonymous INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL,provider_session_id TEXT UNIQUE,created_at TEXT NOT NULL,paid_at TEXT);
         CREATE TABLE IF NOT EXISTS exchange_rate_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT NOT NULL,fetched_at TEXT NOT NULL,provider_updated_at TEXT,rates_json TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS campaign_updates(id INTEGER PRIMARY KEY AUTOINCREMENT,fundraiser_id INTEGER NOT NULL REFERENCES fundraisers(id) ON DELETE CASCADE,title TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL);
@@ -1699,6 +1703,20 @@ async Task InitializeDatabase()
         await using var addName = db.CreateCommand();
         addName.CommandText = "ALTER TABLE fundraiser_comments ADD COLUMN name TEXT NOT NULL DEFAULT 'Kindwell visitor'";
         await addName.ExecuteNonQueryAsync();
+    }
+    var startRequestColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    await using (var columnQuery = db.CreateCommand())
+    {
+        columnQuery.CommandText = "PRAGMA table_info(start_requests)";
+        await using var columnReader = await columnQuery.ExecuteReaderAsync();
+        while (await columnReader.ReadAsync()) startRequestColumns.Add(columnReader.GetString(1));
+    }
+    foreach (var (column, definition) in new[] { ("funds_plan", "TEXT NOT NULL DEFAULT ''"), ("updates_plan", "TEXT NOT NULL DEFAULT ''") })
+    {
+        if (startRequestColumns.Contains(column)) continue;
+        await using var addColumn = db.CreateCommand();
+        addColumn.CommandText = $"ALTER TABLE start_requests ADD COLUMN {column} {definition}";
+        await addColumn.ExecuteNonQueryAsync();
     }
     var donationColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     await using (var columnQuery = db.CreateCommand())
