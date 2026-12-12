@@ -308,8 +308,8 @@ function commentMarkup(item) {
   return `<article class="comment"><div class="comment-header"><span class="comment-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6 7-6s7 2 7 6"/></svg></span><div class="comment-author"><strong>${esc(item.name)}</strong><time datetime="${esc(item.createdAt)}">${esc(new Date(item.createdAt).toLocaleString())}</time></div></div><p>${esc(item.body)}</p></article>`;
 }
 
-function postComment(slug, name, body) {
-  return request(`/api/fundraisers/${encodeURIComponent(slug)}/comments`, { method: "POST", body: JSON.stringify({ name, body }) });
+function postComment(slug, name, body, email = "") {
+  return request(`/api/fundraisers/${encodeURIComponent(slug)}/comments`, { method: "POST", body: JSON.stringify({ name, email, body }) });
 }
 
 function openCommentDialog(link) {
@@ -320,7 +320,7 @@ function openCommentDialog(link) {
   }
   const previousOverflow = document.body.style.overflow;
   document.body.style.overflow = "hidden";
-  root.innerHTML = `<div class="modal-backdrop" role="presentation"><section class="auth-wrap" role="dialog" aria-modal="true" aria-labelledby="comment-dialog-title"><div class="auth-panel"><button type="button" class="modal-close" aria-label="Close comment window">×</button><h1 id="comment-dialog-title">Leave a comment</h1><p>${esc(link.dataset.commentTitle)}</p><form class="admin-form" id="comment-dialog-form"><label for="comment-dialog-name">Your name</label><input id="comment-dialog-name" autocomplete="name" maxlength="100" required><label for="comment-dialog-body">Your comment</label><textarea id="comment-dialog-body" maxlength="2000" required></textarea><p class="secure-copy">Your name and comment will be public. No account or email is needed.</p><button class="button" type="submit">Send comment</button><p class="notice" role="status" aria-live="polite"></p></form></div></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop" role="presentation"><section class="auth-wrap" role="dialog" aria-modal="true" aria-labelledby="comment-dialog-title"><div class="auth-panel"><button type="button" class="modal-close" aria-label="Close comment window">×</button><h1 id="comment-dialog-title">Leave a comment</h1><p>${esc(link.dataset.commentTitle)}</p><form class="admin-form" id="comment-dialog-form"><label for="comment-dialog-name">Your name</label><input id="comment-dialog-name" autocomplete="name" maxlength="100" required><label for="comment-dialog-email">Email (optional, private)</label><input id="comment-dialog-email" type="email" autocomplete="email" maxlength="254"><label for="comment-dialog-body">Your comment</label><textarea id="comment-dialog-body" maxlength="2000" required></textarea><p class="secure-copy">Your name and comment are public. Email stays private and is only used if the team replies.</p><button class="button" type="submit">Send comment</button><p class="notice" role="status" aria-live="polite"></p></form></div></section></div>`;
   const dialog = root.querySelector('[role="dialog"]');
   let active = true;
   const close = () => {
@@ -350,7 +350,7 @@ function openCommentDialog(link) {
     button.disabled = true;
     notice.textContent = "Sending comment...";
     try {
-      const comment = await postComment(link.dataset.commentSlug, form.querySelector("#comment-dialog-name").value, form.querySelector("#comment-dialog-body").value);
+      const comment = await postComment(link.dataset.commentSlug, form.querySelector("#comment-dialog-name").value, form.querySelector("#comment-dialog-body").value, form.querySelector("#comment-dialog-email").value);
       if (!active) return;
       form.outerHTML = `<div class="comment-dialog-result"><p role="status">Your comment has been posted.</p>${commentMarkup(comment)}<a class="button" href="${esc(link.getAttribute("href"))}">View all comments</a></div>`;
       root.querySelector(".comment-dialog-result a").focus();
@@ -467,6 +467,7 @@ async function renderDetail(slug) {
   document.querySelector(".site-footer").insertAdjacentHTML("beforebegin", `<div class="donate-bar">${ring}<div class="donate-bar-text"><strong>${money(campaign.raised)} raised</strong> of ${money(campaign.goal)}${latest ? `<small>${esc(latest.name)} donated ${money(latest.amount)}</small>` : ""}</div><div class="donate-bar-actions"><button class="pill pill-donate" id="bar-donate" type="button">Donate</button><button class="pill pill-share" id="bar-share" type="button">Share</button></div></div>`);
   document.querySelector("#bar-donate").addEventListener("click", () => openDonation(campaign));
   document.querySelector("#bar-share").addEventListener("click", event => openShareDialog(campaign, event.currentTarget));
+  if (data.photos?.length) main.insertAdjacentHTML("beforeend", `<section class="fundraiser-photos" aria-label="More fundraiser photos"><h2>More photos</h2><div>${data.photos.map(photo => `<img src="${esc(photo.image)}" alt="${esc(photo.alt)}" loading="lazy">`).join("")}</div></section>`);
   main.insertAdjacentHTML("beforeend", updatesMarkup);
   setupComments(campaign.slug);
   document.querySelector("#share-button").addEventListener("click", event => openShareDialog(campaign, event.currentTarget));
@@ -485,7 +486,7 @@ async function renderDetail(slug) {
 
 function setupComments(slug) {
   const endpoint = `/api/fundraisers/${encodeURIComponent(slug)}/comments`;
-  document.querySelector(".detail-main").insertAdjacentHTML("beforeend", `<section class="comments-section"><h2>Comments</h2><form id="comment-form" class="admin-form"><label for="comment-name">Your name</label><input id="comment-name" maxlength="100" autocomplete="name" required><label for="comment-body">Your comment</label><textarea id="comment-body" maxlength="2000" required></textarea><p class="donor-count">No account or email is needed. Your name and comment are public, so please don't include private information.</p><button class="button" type="submit">Send comment</button><p class="notice" id="comment-notice" role="status" aria-live="polite"></p></form><div id="comments-list" aria-live="polite"></div><div class="report-presets" id="comments-pagination"></div></section>`);
+  document.querySelector(".detail-main").insertAdjacentHTML("beforeend", `<section class="comments-section"><h2>Comments</h2><form id="comment-form" class="admin-form"><label for="comment-name">Your name</label><input id="comment-name" maxlength="100" autocomplete="name" required><label for="comment-email">Email (optional, private)</label><input id="comment-email" type="email" maxlength="254" autocomplete="email"><label for="comment-body">Your comment</label><textarea id="comment-body" maxlength="2000" required></textarea><p class="donor-count">Your name and comment are public. Email stays private and is only used if the team replies.</p><button class="button" type="submit">Send comment</button><p class="notice" id="comment-notice" role="status" aria-live="polite"></p></form><div id="comments-list" aria-live="polite"></div><div class="report-presets" id="comments-pagination"></div></section>`);
   const notice = document.querySelector("#comment-notice");
   const loadComments = async (page = 1) => {
     try {
@@ -503,7 +504,7 @@ function setupComments(slug) {
     button.disabled = true;
     notice.textContent = "Sending comment...";
     try {
-      await postComment(slug, document.querySelector("#comment-name").value, document.querySelector("#comment-body").value);
+      await postComment(slug, document.querySelector("#comment-name").value, document.querySelector("#comment-body").value, document.querySelector("#comment-email").value);
       form.reset();
       notice.textContent = "Your comment has been posted.";
       await loadComments(1);
@@ -1097,7 +1098,15 @@ async function renderDashboard() {
     notice.textContent = "Loading comments...";
     try {
       const result = await request(`/api/admin/comments?page=${page}`);
-      document.querySelector("#admin-comments-list").innerHTML = result.items.map(item => `<article class="comment"><strong>${esc(item.campaign)}</strong>${item.published ? "" : " (draft)"}<br><small>${esc(item.name)}${item.email ? ` · ${esc(item.email)}` : ""} · ${esc(new Date(item.createdAt).toLocaleString())}</small><p>${esc(item.body)}</p><button type="button" data-delete-comment="${item.id}">Delete comment</button></article>`).join("") || `<p class="donor-count">No comments on this page.</p>`;
+      document.querySelector("#admin-comments-list").innerHTML = result.items.map(item => `<article class="comment"><strong>${esc(item.campaign)}</strong>${item.published ? "" : " (draft)"} · ${item.hidden ? "Hidden" : "Public"}<br><small>${esc(item.name)}${item.email ? ` · ${esc(item.email)}` : ""} · ${esc(new Date(item.createdAt).toLocaleString())}</small><p>${esc(item.body)}</p><label for="comment-reply-${item.id}">Private reply (optional)</label><textarea id="comment-reply-${item.id}" maxlength="2000">${esc(item.adminReply)}</textarea><button type="button" data-save-comment="${item.id}" data-hidden="${item.hidden}">${item.hidden ? "Show comment" : "Hide comment"} / save reply</button><button type="button" data-delete-comment="${item.id}">Delete permanently</button></article>`).join("") || `<p class="donor-count">No comments on this page.</p>`;
+      document.querySelectorAll("[data-save-comment]").forEach(button => button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const result = await request(`/api/admin/comments/${button.dataset.saveComment}`, { method: "PUT", body: JSON.stringify({ hidden: button.dataset.hidden !== "true", reply: document.querySelector(`#comment-reply-${button.dataset.saveComment}`).value }) });
+          await loadAdminComments(page);
+          notice.textContent = result.emailSent ? "Comment moderation saved and reply emailed." : "Comment moderation saved. No email was sent.";
+        } catch (issue) { notice.textContent = issue.message; button.disabled = false; }
+      }));
       document.querySelectorAll("[data-delete-comment]").forEach(button => button.addEventListener("click", async () => {
         if (!confirm("Delete this comment?")) return;
         button.disabled = true;
@@ -1131,7 +1140,30 @@ async function renderDashboard() {
     notice.textContent = "Loading messages...";
     try {
       const result = await request(`/api/admin/messages?page=${page}`);
-      document.querySelector("#admin-messages-list").innerHTML = result.items.map(item => `<article class="comment"><strong>${esc(item.subject || "Message")}</strong><br><small>${esc(item.name)}${item.email ? ` · <a href="mailto:${esc(item.email)}">${esc(item.email)}</a>` : " · no email"} · ${esc(new Date(item.createdAt).toLocaleString())}</small><p style="white-space:pre-wrap">${esc(item.message)}</p><button type="button" data-delete-message="${item.id}">Delete message</button></article>`).join("") || `<p class="donor-count">No messages yet.</p>`;
+      document.querySelector("#admin-messages-list").innerHTML = result.items.map(item => `<article class="comment"><strong>${esc(item.subject || "Message")}</strong> · ${esc(item.status)}${item.archived ? " · archived" : ""}<br><small>${esc(item.name)}${item.email ? ` · <a href="mailto:${esc(item.email)}">${esc(item.email)}</a>` : " · no email"} · ${esc(new Date(item.createdAt).toLocaleString())}</small><p style="white-space:pre-wrap">${esc(item.message)}</p><label for="message-reply-${item.id}">Reply</label><textarea id="message-reply-${item.id}" maxlength="3000">${esc(item.adminReply)}</textarea><button type="button" data-reply-message="${item.id}"${item.email ? "" : " disabled"}>Save and email reply</button>${item.status === "unread" ? `<button type="button" data-read-message="${item.id}">Mark read</button>` : ""}<button type="button" data-status-message="${item.id}" data-status="${item.archived ? "unread" : "archived"}">${item.archived ? "Unarchive" : "Archive"}</button><button type="button" data-delete-message="${item.id}">Delete permanently</button></article>`).join("") || `<p class="donor-count">No messages yet.</p>`;
+      document.querySelectorAll("[data-reply-message]").forEach(button => button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const result = await request(`/api/admin/messages/${button.dataset.replyMessage}/reply`, { method: "POST", body: JSON.stringify({ message: document.querySelector(`#message-reply-${button.dataset.replyMessage}`).value }) });
+          await loadAdminMessages(page);
+          notice.textContent = result.emailSent ? "Reply sent." : "Reply saved, but email delivery failed.";
+        } catch (issue) { notice.textContent = issue.message; button.disabled = false; }
+      }));
+      document.querySelectorAll("[data-status-message]").forEach(button => button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const status = button.dataset.status === "archived" ? "archived" : "unread";
+          await request(`/api/admin/messages/${button.dataset.statusMessage}/status`, { method: "PUT", body: JSON.stringify({ status }) });
+          await loadAdminMessages(page);
+        } catch (issue) { notice.textContent = issue.message; button.disabled = false; }
+      }));
+      document.querySelectorAll("[data-read-message]").forEach(button => button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await request(`/api/admin/messages/${button.dataset.readMessage}/status`, { method: "PUT", body: JSON.stringify({ status: "read" }) });
+          await loadAdminMessages(page);
+        } catch (issue) { notice.textContent = issue.message; button.disabled = false; }
+      }));
       document.querySelectorAll("[data-delete-message]").forEach(button => button.addEventListener("click", async () => {
         if (!confirm("Delete this message?")) return;
         button.disabled = true;
@@ -1147,6 +1179,76 @@ async function renderDashboard() {
   document.querySelectorAll(".admin-tabs button").forEach(button => button.addEventListener("click", () => {
     document.querySelector("#messages-tab").hidden = button.dataset.tab !== "messages";
     if (button.dataset.tab === "messages" && !messagesLoaded) { messagesLoaded = true; void loadAdminMessages(); }
+  }));
+  let applicationsLoaded = false;
+  document.querySelector(".admin-tabs").insertAdjacentHTML("beforeend", `<button data-tab="applications">Applications</button>`);
+  document.querySelector("#messages-tab").insertAdjacentHTML("afterend", `<section id="applications-tab" hidden><div class="admin-panel"><div class="report-heading"><div><h2>Fundraiser applications</h2><p>Review submitted applications and identity-verification status before publishing.</p></div><label>Status <select id="application-status"><option value="">All applications</option><option value="pending_review">Pending review</option><option value="needs_information">Needs information</option><option value="rejected">Rejected</option><option value="published">Published</option><option value="draft">Drafts</option></select></label></div><p class="notice" id="admin-applications-notice" role="status" aria-live="polite"></p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Reference</th><th>Fundraiser</th><th>Applicant</th><th>Identity</th><th>Status</th><th>Submitted</th><th></th></tr></thead><tbody id="admin-applications-list"></tbody></table></div><section id="application-detail" class="application-review-panel" hidden></section></div></section>`);
+  const loadAdminApplications = async () => {
+    const notice = document.querySelector("#admin-applications-notice");
+    const status = document.querySelector("#application-status").value;
+    notice.textContent = "Loading applications…";
+    try {
+      const items = await request(`/api/admin/applications${status ? `?status=${encodeURIComponent(status)}` : ""}`);
+      document.querySelector("#admin-applications-list").innerHTML = items.map(item => `<tr><td>${esc(item.reference)}</td><td>${esc(item.title || "Untitled draft")}<br><small>${esc(item.category)}</small></td><td>${esc(item.name)}<br><small>${esc(item.email)}</small></td><td>${esc(item.identityStatus)}</td><td>${esc(item.status)}</td><td>${item.submittedAt ? esc(new Date(item.submittedAt).toLocaleDateString()) : "—"}</td><td><button class="button button-light button-small" type="button" data-review-application="${item.id}">Review</button></td></tr>`).join("") || `<tr><td colspan="7">No applications found.</td></tr>`;
+      document.querySelectorAll("[data-review-application]").forEach(button => button.addEventListener("click", () => void showAdminApplication(button.dataset.reviewApplication)));
+      notice.textContent = `${items.length} application${items.length === 1 ? "" : "s"} shown.`;
+      applicationsLoaded = true;
+    } catch (issue) { applicationsLoaded = false; notice.textContent = `Unable to load applications: ${issue.message}`; }
+  };
+  const showAdminApplication = async id => {
+    const panel = document.querySelector("#application-detail");
+    const notice = document.querySelector("#admin-applications-notice");
+    notice.textContent = "Loading application details…";
+    try {
+      const { application: item, files } = await request(`/api/admin/applications/${id}`);
+      const canPublish = item.status === "pending_review" && item.identityStatus === "verified";
+      const canReview = item.status === "pending_review" || item.status === "needs_information";
+      panel.hidden = false;
+      panel.innerHTML = `<div class="report-heading"><div><h3>${esc(item.title || "Untitled application")} <small>(${esc(item.reference)})</small></h3><p>${esc(item.status)} · identity ${esc(item.identityStatus)}</p></div><button class="button button-light button-small" type="button" id="close-application-detail">Close</button></div><div class="application-private-grid"><div><strong>Applicant</strong><p>${esc(item.name)}<br>${esc(item.email)}<br>${esc(item.phone)}<br>${esc(item.country)}</p></div><div><strong>Beneficiary</strong><p>${esc(item.beneficiaryName)}<br>${esc(item.beneficiaryCountry)}</p></div><div><strong>Goal</strong><p>${item.targetAmount == null ? "—" : money(Math.round(item.targetAmount * 100))} ${esc(item.currency)}</p></div><div><strong>Identity review</strong><p>${esc(item.identityStatus)}${item.personaInquiryId ? `<br><small>Persona inquiry ${esc(item.personaInquiryId)}</small>` : ""}</p></div></div><h4>Short description</h4><p>${esc(item.shortDescription)}</p><h4>Fundraiser story</h4><p class="application-story">${esc(item.story)}</p><h4>Private campaign images</h4><div class="application-file-list">${files.map(file => `<a href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)} (${esc(file.contentType)})</a>`).join("") || "No campaign images uploaded."}</div>${item.requestMoreInfo ? `<h4>Previous information request</h4><p>${esc(item.requestMoreInfo)}</p>` : ""}${canReview ? `<form class="admin-form application-review-form" id="request-application-info"><label for="application-request-message">Ask applicant for more information</label><textarea id="application-request-message" maxlength="2000" minlength="5" required></textarea><button class="button button-light" type="submit">Request information</button></form><form class="admin-form application-review-form" id="reject-application"><label for="application-reject-reason">Reason if rejecting</label><textarea id="application-reject-reason" maxlength="2000" minlength="5" required></textarea><button class="button button-light" type="submit">Reject application</button></form>` : ""}${canPublish ? `<button class="button" type="button" id="publish-application">Publish fundraiser</button>` : ""}<p class="notice" id="application-action-notice" role="status" aria-live="polite"></p>`;
+      document.querySelector("#close-application-detail").addEventListener("click", () => { panel.hidden = true; });
+      document.querySelector("#request-application-info")?.addEventListener("submit", async event => {
+        event.preventDefault();
+        const actionNotice = document.querySelector("#application-action-notice");
+        try {
+          const result = await request(`/api/admin/applications/${id}/request-info`, { method: "POST", body: JSON.stringify({ message: document.querySelector("#application-request-message").value }) });
+          const message = result.emailSent ? "Information request sent to the applicant." : "Request recorded, but notification email could not be sent.";
+          await loadAdminApplications(); await showAdminApplication(id);
+          document.querySelector("#application-action-notice").textContent = message;
+        } catch (issue) { actionNotice.textContent = issue.message; }
+      });
+      document.querySelector("#reject-application")?.addEventListener("submit", async event => {
+        event.preventDefault();
+        const actionNotice = document.querySelector("#application-action-notice");
+        if (!confirm("Reject this fundraiser application?")) return;
+        try {
+          const result = await request(`/api/admin/applications/${id}/reject`, { method: "POST", body: JSON.stringify({ message: document.querySelector("#application-reject-reason").value }) });
+          const message = result.emailSent ? "Application rejected and applicant notified." : "Application rejected, but notification email could not be sent.";
+          await loadAdminApplications(); await showAdminApplication(id);
+          document.querySelector("#application-action-notice").textContent = message;
+        } catch (issue) { actionNotice.textContent = issue.message; }
+      });
+      const publishButton = document.querySelector("#publish-application");
+      if (publishButton) publishButton.addEventListener("click", async () => {
+        const actionNotice = document.querySelector("#application-action-notice");
+        publishButton.disabled = true;
+        try {
+          const result = await request(`/api/admin/applications/${id}/publish`, { method: "POST", body: "{}" });
+          const message = result.emailSent ? `Published: /fundraisers/${result.slug}. Applicant notified.` : `Published: /fundraisers/${result.slug}. Notification email could not be sent.`;
+          await loadAdminApplications(); await showAdminApplication(id);
+          document.querySelector("#application-action-notice").textContent = message;
+        } catch (issue) { actionNotice.textContent = issue.message; publishButton.disabled = false; }
+      });
+      notice.textContent = "";
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (issue) { notice.textContent = `Unable to open application: ${issue.message}`; }
+  };
+  document.querySelector("#application-status").addEventListener("change", () => void loadAdminApplications());
+  document.querySelectorAll(".admin-tabs button").forEach(button => button.addEventListener("click", () => {
+    for (const section of ["campaigns", "donations", "reports", "finance", "comments", "messages", "applications"]) {
+      const element = document.querySelector(`#${section}-tab`);
+      if (element) element.hidden = button.dataset.tab !== section;
+    }
+    if (button.dataset.tab === "applications" && !applicationsLoaded) void loadAdminApplications();
   }));
   let reportData = null;
   let ledgerPage = 1;
@@ -1325,62 +1427,135 @@ async function renderInfoPage(kind) {
   const isPrivacy = kind === "privacy";
   const title = isPrivacy ? "Privacy, with care" : "Terms of service";
   appRoot.innerHTML = `${header()}<main class="page-wrap page-shell"><div class="detail-main"><span class="eyebrow">Kindwell policies</span><h1>${title}</h1><p class="detail-story">${isPrivacy ? "Kindwell collects only the information needed to operate this service. Donation payments are handled by our payment partner; Kindwell never receives or stores your full card number or security code. We retain a donor name (or anonymous preference), gift amount, campaign, and payment status for transparent recordkeeping. We do not sell personal information. Contact hello@kindwell.care with privacy questions or requests." : "Kindwell provides community fundraising pages operated by a single administrator. Gifts are processed by our payment partner and are subject to its terms and payment processing charges. A gift is recorded as confirmed only after the payment provider verifies it. Refund requests are reviewed individually by contacting hello@kindwell.care. Campaign stories and goals are maintained by the Kindwell administrator. Kindwell may update these terms as the service evolves."}</p></div></main>${footer()}`;
-  if (isPrivacy) document.querySelector(".detail-main").insertAdjacentHTML("beforeend", `<p class="detail-story">The name and text submitted with a fundraiser comment are public. Email addresses collected for older comments remain stored for administration and are not shown publicly. Administrators can remove comments. Please do not include private information in your name or comment.</p>`);
+  if (isPrivacy) document.querySelector(".detail-main").insertAdjacentHTML("beforeend", `<p class="detail-story">The name and text submitted with a fundraiser comment are public. If you choose to provide an email, it stays private and may be used by the Kindwell team to reply. Administrators can hide comments. Please do not include private information in your name or comment.</p><p class="detail-story">Fundraiser applicants provide contact details and campaign information for review and campaign management. Identity verification is hosted by Persona; Kindwell does not collect or store full Social Security numbers. Persona verification records and private application files are scheduled for deletion 30 days after a fundraiser is published. Applicant contact details are kept privately while the campaign is active so the team can manage it. Campaign details and approved campaign images become public if an application is published.</p>`);
   document.title = `${title} | Kindwell`; setupMenu();
 }
 
 async function renderStart(step) {
-  const questions = [
-    { key: "category", title: "What is your fundraiser for?", hint: "Pick the category that fits best.", field: () => `<label for="a">Category</label><select id="a" required><option value="">Choose a category</option>${CATEGORY_NAMES.map(c => `<option>${c}</option>`).join("")}</select>` },
-    { key: "beneficiary", title: "Who are you raising money for?", hint: "This helps us understand your story.", field: () => `<label for="a">Beneficiary</label><select id="a" required><option value="">Choose one</option>${["Myself", "My family", "A friend or someone I know", "A community or charity"].map(c => `<option>${c}</option>`).join("")}</select>` },
-    { key: "reason", title: "Why do you want to start fundraising?", hint: "Share what happened and how the money will help.", field: () => `<label for="a">Your reason</label><textarea id="a" maxlength="2000" minlength="20" required placeholder="Tell us your story…"></textarea>` },
-    { key: "fundsPlan", title: "How will the funds be used?", hint: "Share the main costs or needs the donations will cover.", field: () => `<label for="a">Planned use of funds</label><textarea id="a" maxlength="1500" minlength="20" required placeholder="For example: supplies, treatment, transport, or project costs…"></textarea>` },
-    { key: "updatesPlan", title: "How will you keep supporters updated?", hint: "Let us know how you plan to share progress and show the impact of donations.", field: () => `<label for="a">Your update plan</label><textarea id="a" maxlength="1000" minlength="20" required placeholder="For example: regular updates, photos, or receipts…"></textarea>` },
-    { key: "goal", title: "How much do you hope to raise?", hint: "Enter your goal in US dollars. You can change it later.", field: () => `<label for="a">Goal (USD)</label><input id="a" type="number" min="1" max="100000000" step="1" inputmode="numeric" required placeholder="5000">` },
-    { key: "contact", title: "Where can we reach you?", hint: "We'll use this to follow up about your fundraiser.", field: () => `<label for="a">Your name</label><input id="a" maxlength="80" autocomplete="name" required><label for="b">Email</label><input id="b" type="email" maxlength="254" autocomplete="email" required placeholder="you@example.com"><label for="c">When would you like to start?</label><select id="c" required><option value="">Choose one</option>${["Right away", "Within a month", "Just exploring"].map(c => `<option>${c}</option>`).join("")}</select>` }
-  ];
-  const saved = JSON.parse(sessionStorage.getItem("kindwell-start") || "{}");
-  const save = () => sessionStorage.setItem("kindwell-start", JSON.stringify(saved));
   document.title = "Start a fundraiser | Kindwell";
-
   if (step === "done") {
-    sessionStorage.removeItem("kindwell-start");
-    appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><span class="success-mark">✓</span><h1>Thank you!</h1><p>We've received your answers and will be in touch by email about your fundraiser.</p><a class="button" href="/">Back to Kindwell</a></section></main>${footer()}`;
+    const reference = new URLSearchParams(location.search).get("reference");
+    appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><span class="success-mark">✓</span><h1>Application received</h1><p>Your fundraiser application is now in the KindWell review queue. We’ll email you when there’s an update.</p>${reference ? `<p>Reference: <strong>${esc(reference)}</strong></p>` : ""}<a class="button" href="/">Back to Kindwell</a></section></main>${footer()}`;
     setupMenu();
     return;
   }
-
-  const index = Number(step) - 1;
-  const question = questions[index];
-  if (!question) { location.replace("/start/1"); return; }
-  // Steps can't be skipped: send the donor back to the first unanswered one.
-  const firstMissing = questions.findIndex((q, i) => i < index && q.key !== "contact" && !saved[q.key]);
-  if (firstMissing !== -1) { location.replace(`/start/${firstMissing + 1}`); return; }
-
-  const last = index === questions.length - 1;
-  const dots = questions.map((_, i) => `<span style="flex:1;height:5px;border-radius:5px;background:${i <= index ? "#2f6f4f" : "#e0e7df"}"></span>`).join("");
-  appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><div style="display:flex;gap:6px;margin-bottom:10px">${dots}</div><p style="font-weight:700;color:#48574d;margin-bottom:8px">Step ${index + 1} of ${questions.length}</p><h1>${esc(question.title)}</h1><p>${esc(question.hint)}</p><form id="start-form" class="admin-form">${question.field()}<button class="button" type="submit">${last ? "Submit" : "Continue"}</button>${index > 0 ? `<a class="button button-light" style="width:100%;margin-top:10px" href="/start/${index}">Back</a>` : ""}<p class="notice" id="start-error" role="alert"></p></form></section></main>${footer()}`;
-
-  const a = document.querySelector("#a"), b = document.querySelector("#b"), c = document.querySelector("#c");
-  if (question.key === "contact") { a.value = saved.name || ""; b.value = saved.email || ""; c.value = saved.timeline || ""; }
-  else a.value = saved[question.key] ?? "";
-  a.focus();
-
-  document.querySelector("#start-form").addEventListener("submit", async event => {
-    event.preventDefault();
-    const error = document.querySelector("#start-error");
-    const button = event.currentTarget.querySelector("button[type=submit]");
-    if (question.key === "contact") { saved.name = a.value.trim(); saved.email = b.value.trim(); saved.timeline = c.value; }
-    else saved[question.key] = question.key === "goal" ? Number(a.value) : a.value.trim();
-    save();
-    if (!last) { location.assign(`/start/${index + 2}`); return; }
-    button.disabled = true; button.textContent = "Submitting…"; error.textContent = "";
-    try {
-      await request("/api/start-requests", { method: "POST", body: JSON.stringify(saved) });
-      location.assign("/start/done");
-    } catch (issue) { error.textContent = issue.message; button.disabled = false; button.textContent = "Submit"; }
-  });
+  const stepNumber = Number(step);
+  if (!Number.isInteger(stepNumber) || stepNumber < 1 || stepNumber > 7) { location.replace("/start/1"); return; }
+  appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><p class="notice" id="start-error" role="status">Loading your saved application…</p></section></main>${footer()}`;
   setupMenu();
+  try {
+    let response;
+    try { response = await request("/api/applications/current"); }
+    catch (issue) {
+      if (!issue.message.includes("No saved fundraiser application was found")) throw issue;
+      response = await request("/api/applications/draft", { method: "POST", body: "{}" });
+    }
+    const { application, files } = response;
+    if (application.status === "pending_review" || application.status === "published" || application.status === "rejected") {
+      appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><span class="success-mark">${application.status === "rejected" ? "!" : "✓"}</span><h1>${application.status === "pending_review" ? "Application under review" : application.status === "published" ? "Your fundraiser is live" : "Application update"}</h1><p>${application.status === "pending_review" ? "Your application is with our team. We’ll email you when there’s an update." : application.status === "published" ? "Your fundraiser has been approved and published." : "Our team has reviewed your application. Check your email for the review outcome."}</p><p>Reference: <strong>${esc(application.reference)}</strong></p><a class="button" href="/">Back to Kindwell</a></section></main>${footer()}`;
+      setupMenu();
+      return;
+    }
+    if (stepNumber > application.currentStep) { location.replace(`/start/${application.currentStep}`); return; }
+
+    const steps = [
+      { title: "Who is organizing this fundraiser?", hint: "Your contact details stay private and are used to manage this campaign.", field: `<label for="app-name">Full legal name</label><input id="app-name" maxlength="100" autocomplete="name" required><label for="app-country">Country of residence</label><input id="app-country" maxlength="100" autocomplete="country-name" required><label for="app-phone">Phone number with country code</label><input id="app-phone" type="tel" maxlength="30" autocomplete="tel" required placeholder="+1 555 0100"><label for="app-email">Email address</label><input id="app-email" type="email" maxlength="254" autocomplete="email" required>` },
+      { title: "Tell us about the fundraiser", hint: "Give the campaign a clear title and name who will benefit.", field: `<label for="app-title">Fundraiser title</label><input id="app-title" maxlength="100" minlength="5" required><label for="app-category">Category</label><select id="app-category" required><option value="">Choose a category</option>${CATEGORY_NAMES.map(category => `<option>${esc(category)}</option>`).join("")}</select><label for="app-beneficiary">Who will benefit?</label><input id="app-beneficiary" maxlength="100" required placeholder="Person or organization"><label for="app-beneficiary-country">Beneficiary’s country</label><input id="app-beneficiary-country" maxlength="100" required><label for="app-goal">Fundraising goal (USD)</label><input id="app-goal" type="number" min="1" max="1000000" step="0.01" inputmode="decimal" required><p class="field-hint">KindWell fundraisers currently use USD goals.</p>` },
+      { title: "Describe the fundraiser", hint: "What is happening, and why is support needed now?", field: `<label for="app-summary">Short description</label><textarea id="app-summary" minlength="20" maxlength="220" required placeholder="A clear, one- or two-sentence summary."></textarea>` },
+      { title: "Share the full story", hint: "Help supporters and our review team understand the need, your plan, and how you’ll report progress.", field: `<label for="app-story">Fundraiser story</label><textarea id="app-story" minlength="100" maxlength="12000" required placeholder="Please explain: What happened and why is help needed? How did you calculate the goal and what will the funds pay for? What is your relationship to the beneficiary? What is the expected timeline? How will you update supporters and show the impact? What happens if you raise more or less than the goal?"></textarea>` },
+      { title: "Add campaign photos", hint: "Optional: upload up to five JPG, PNG, or WebP campaign images. These stay private until your fundraiser is approved. Do not upload identity documents; Persona handles identity checks securely.", field: `<label for="app-images">Campaign images (optional)</label><input id="app-images" type="file" accept="image/jpeg,image/png,image/webp"><div class="application-file-list" id="app-file-list"></div>` },
+      { title: "Verify your identity securely", hint: "Persona will handle identity checks in its hosted verification flow. KindWell does not collect or store your full Social Security number.", field: `<p id="identity-status" role="status"></p><a id="persona-link" class="button button-light" href="#" target="_blank" rel="noopener" hidden>Continue secure identity check</a><button class="button" id="start-identity" type="button">Start identity verification</button><button class="button button-light" id="refresh-identity" type="button">Refresh verification status</button>` },
+      { title: "Review and submit", hint: "Check your details before sending this application to KindWell for review.", field: `<div id="application-review-summary"></div><p class="field-hint">By submitting, you confirm that the information is accurate and that you have permission to raise funds for the named beneficiary.</p>` }
+    ];
+    const current = steps[stepNumber - 1];
+    const progress = steps.map((_, index) => `<span style="flex:1;height:5px;border-radius:5px;background:${index < stepNumber ? "#2f6f4f" : "#e0e7df"}"></span>`).join("");
+    const infoNotice = application.requestMoreInfo ? `<p class="notice">Our team requested more information: ${esc(application.requestMoreInfo)}</p>` : "";
+    appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel application-form-panel"><div class="application-progress" aria-label="Step ${stepNumber} of 7">${progress}</div><p class="eyebrow">Saved automatically · Step ${stepNumber} of 7</p><h1>${esc(current.title)}</h1><p>${esc(current.hint)}</p>${infoNotice}<form id="start-form" class="admin-form">${current.field}<p class="notice" id="start-error" role="alert"></p><div class="application-form-actions">${stepNumber > 1 ? `<a class="button button-light" href="/start/${stepNumber - 1}">Back</a>` : ""}${stepNumber < 6 ? `<button class="button" type="submit">Save and continue</button>` : ""}${stepNumber === 6 ? `<a class="button button-light" href="/start/7">Continue to review</a>` : ""}${stepNumber === 7 ? `<button class="button" type="submit">Submit application</button>` : ""}</div></form></section></main>${footer()}`;
+    setupMenu();
+
+    const setValue = (selector, value) => { const element = document.querySelector(selector); if (element) element.value = value ?? ""; };
+    if (stepNumber === 1) {
+      setValue("#app-name", application.name); setValue("#app-country", application.country);
+      setValue("#app-phone", application.phone); setValue("#app-email", application.email);
+    } else if (stepNumber === 2) {
+      setValue("#app-title", application.title); setValue("#app-category", application.category);
+      setValue("#app-beneficiary", application.beneficiaryName); setValue("#app-beneficiary-country", application.beneficiaryCountry);
+      setValue("#app-goal", application.targetAmount);
+    } else if (stepNumber === 3) setValue("#app-summary", application.shortDescription);
+    else if (stepNumber === 4) setValue("#app-story", application.story);
+    else if (stepNumber === 5) {
+      const fileList = document.querySelector("#app-file-list");
+      const renderFiles = () => {
+        fileList.innerHTML = files.map(file => `<div><a href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a><button type="button" data-remove-file="${file.id}" aria-label="Remove ${esc(file.name)}">Remove</button></div>`).join("") || `<p>No images uploaded.</p>`;
+        fileList.querySelectorAll("[data-remove-file]").forEach(button => button.addEventListener("click", async () => {
+          try { await request(`/api/applications/current/files/${button.dataset.removeFile}`, { method: "DELETE" }); const index = files.findIndex(file => file.id === Number(button.dataset.removeFile)); if (index >= 0) files.splice(index, 1); renderFiles(); }
+          catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
+        }));
+      };
+      renderFiles();
+      document.querySelector("#app-images").addEventListener("change", async event => {
+        const file = event.target.files[0]; if (!file) return;
+        const formData = new FormData(); formData.append("image", file);
+        const button = document.querySelector("#start-form button[type=submit]");
+        if (button) button.disabled = true;
+        try { const uploaded = await request("/api/applications/current/files", { method: "POST", body: formData }); files.push(uploaded); renderFiles(); }
+        catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
+        finally { if (button) button.disabled = false; event.target.value = ""; }
+      });
+    } else if (stepNumber === 6) {
+      const status = document.querySelector("#identity-status");
+      const link = document.querySelector("#persona-link");
+      const showIdentityStatus = value => {
+        status.textContent = value === "verified" ? "Identity verification complete." : value === "failed" ? "Verification was not successful. You can try again using Persona." : value === "needs_information" ? "Persona needs more information. Continue the secure verification flow." : value === "pending" ? "Verification is in progress. Refresh this page after completing Persona." : "Identity verification has not started yet.";
+      };
+      showIdentityStatus(application.identityStatus);
+      if (application.personaHostedUrl) { link.href = application.personaHostedUrl; link.hidden = false; }
+      document.querySelector("#start-identity").addEventListener("click", async event => {
+        const button = event.currentTarget; button.disabled = true;
+        try {
+          const result = await request("/api/applications/current/persona-link", { method: "POST", body: "{}" });
+          link.href = result.url; link.hidden = false; showIdentityStatus(result.identityStatus); window.open(result.url, "_blank", "noopener");
+        } catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
+        finally { button.disabled = false; }
+      });
+      document.querySelector("#refresh-identity").addEventListener("click", async () => {
+        try { const refreshed = await request("/api/applications/current"); application.identityStatus = refreshed.application.identityStatus; showIdentityStatus(application.identityStatus); }
+        catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
+      });
+    } else if (stepNumber === 7) {
+      document.querySelector("#application-review-summary").innerHTML = `<dl class="application-review-summary"><dt>Organizer</dt><dd>${esc(application.name)} · ${esc(application.email)} · ${esc(application.phone)}</dd><dt>Fundraiser</dt><dd>${esc(application.title)} · ${esc(application.category)} · ${money(Math.round((application.targetAmount || 0) * 100))} USD</dd><dt>Beneficiary</dt><dd>${esc(application.beneficiaryName)} · ${esc(application.beneficiaryCountry)}</dd><dt>Short description</dt><dd>${esc(application.shortDescription)}</dd><dt>Identity verification</dt><dd>${esc(application.identityStatus)}</dd><dt>Campaign images</dt><dd>${files.length} uploaded</dd></dl>`;
+    }
+
+    document.querySelector("#start-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = form.querySelector("button[type=submit]");
+      const error = document.querySelector("#start-error");
+      error.textContent = "";
+      button.disabled = true;
+      try {
+        if (stepNumber === 7) {
+          await request("/api/applications/current/submit", { method: "POST", body: "{}" });
+          location.assign(`/start/done?reference=${encodeURIComponent(application.reference)}`);
+          return;
+        }
+        const values = stepNumber === 1
+          ? { name: document.querySelector("#app-name").value, country: document.querySelector("#app-country").value, phone: document.querySelector("#app-phone").value, email: document.querySelector("#app-email").value }
+          : stepNumber === 2
+            ? { title: document.querySelector("#app-title").value, category: document.querySelector("#app-category").value, beneficiaryName: document.querySelector("#app-beneficiary").value, beneficiaryCountry: document.querySelector("#app-beneficiary-country").value, targetAmount: Number(document.querySelector("#app-goal").value), currency: "USD" }
+            : stepNumber === 3
+              ? { shortDescription: document.querySelector("#app-summary").value }
+              : stepNumber === 4
+                ? { story: document.querySelector("#app-story").value }
+                : {};
+        await request("/api/applications/current", { method: "PUT", body: JSON.stringify({ step: stepNumber, ...values }) });
+        location.assign(`/start/${stepNumber + 1}`);
+      } catch (issue) { error.textContent = issue.message; button.disabled = false; }
+    });
+  } catch (issue) {
+    const error = document.querySelector("#start-error");
+    if (error) error.textContent = issue.message;
+  }
 }
 
 async function start() {

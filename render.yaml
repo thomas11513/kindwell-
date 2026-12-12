@@ -29,3 +29,21 @@ services:
         sync: false
       - key: PAYMENTWINGS_WEBHOOK_KEY
         sync: false
+      - key: PERSONA_API_KEY
+        sync: false
+      - key: PERSONA_INQUIRY_TEMPLATE_ID
+        sync: false
+      - key: PERSONA_WEBHOOK_SECRET
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_SSL
+        value: "true"

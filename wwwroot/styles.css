@@ -423,8 +423,36 @@ h1 { max-width: 570px; margin: 18px 0 17px; font: 400 clamp(44px, 5.2vw, 68px)/1
 .pill-donate { background: var(--leaf); color: var(--forest-deep); }
 .pill-share { background: var(--forest-deep); color: #fff; }
 .contact-panel textarea { min-height: 140px; }
+.application-form-panel { width: min(620px, 100%); text-align: left; }
+.application-form-panel h1 { margin-left: 0; }
+.application-form-panel > p { margin-left: 0; }
+.application-progress { display: flex; gap: 6px; margin-bottom: 18px; }
+.application-form-actions { display: flex; gap: 10px; margin-top: 16px; }
+.application-form-actions .button { flex: 1; width: auto; margin: 0; }
+.application-file-list { display: grid; gap: 8px; margin: 12px 0; }
+.application-file-list > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.application-file-list button { border: 0; background: transparent; color: #a3493e; font-weight: 700; }
+.application-review-summary { display: grid; grid-template-columns: minmax(110px, .35fr) minmax(0, 1fr); gap: 9px 14px; padding: 14px; border-radius: 5px; background: #f7f8f5; font-size: 13px; }
+.application-review-summary dt { color: #68756c; font-weight: 700; }
+.application-review-summary dd { margin: 0; overflow-wrap: anywhere; }
+.application-review-panel { margin-top: 24px; padding: 20px; border: 1px solid var(--line); border-radius: 5px; background: #fbfcfa; }
+.application-review-panel h3 { margin: 0; font-size: 20px; }
+.application-review-panel h4 { margin: 22px 0 7px; color: var(--forest-deep); }
+.application-private-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 18px 0; }
+.application-private-grid p, .application-review-panel p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.application-story { max-height: 340px; overflow: auto; padding: 12px; background: white; border: 1px solid var(--line); }
+.fundraiser-photos { margin: 24px 0; }
+.fundraiser-photos h2 { margin-bottom: 12px; }
+.fundraiser-photos > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.fundraiser-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: #edf1ea; }
+.application-review-form { max-width: 650px; margin: 22px 0; padding: 14px; border: 1px solid var(--line); }
+.application-review-form button { width: auto; }
+.comment textarea { display: block; width: 100%; min-height: 70px; margin: 9px 0; padding: 9px; border: 1px solid var(--line); font: inherit; }
+.comment button { margin: 4px 8px 4px 0; }
 @media (max-width: 760px) {
   .detail-main .hero-photo h1 { font-size: 24px; }
+  .application-form-actions { flex-direction: column-reverse; }
+  .application-review-summary { grid-template-columns: 1fr; gap: 4px; }
   .donate-bar { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: center; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-radius: 18px 18px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.15); }
   .donate-bar-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .site-footer { padding-bottom: 150px; }

@@ -45,11 +45,15 @@ The application uses ASP.NET Core 8, SQLite, and a small browser-native JavaScri
 - [x] Payment history with status/date filtering and pagination; only provider-confirmed payments count as successful.
 - [x] Immutable payment ledger entries with balanced debit/credit postings, confirmation timestamps, and idempotent payment confirmation.
 - [x] Weekly, monthly, all-time, and custom UTC financial reports with daily totals and CSV export.
+- [x] Resumable fundraiser application drafts, private campaign image uploads, server-side validation, and an applicant review flow.
+- [x] Persona-hosted organizer identity verification, signed and replay-protected webhook handling, and scheduled 30-day identity-data redaction.
+- [x] Administrator application review, request-more-information, rejection, publication, and application audit history.
+- [x] Contact message status/archive/reply workflows and comment hide/reply moderation.
 - [ ] Multi-user accounts, email verification, organizer workspaces, and account recovery.
 - [ ] Refund processing, processor fee/reconciliation data, settlements, reserves, beneficiary verification, and payouts.
-- [ ] Multi-currency and country eligibility, notifications, support tooling, and the full operational/legal requirements for live fundraising.
+- [ ] Multi-currency fundraiser goals, country eligibility, beneficiary verification, and the full operational/legal requirements for live fundraising.
 
-The pasted product brief describes a larger platform than the current implementation. User accounts and email verification, organizer workspaces, multi-currency support, country eligibility, beneficiary verification and payouts, refunds, notifications, and support tooling are not implemented. New donations use 1pay.cx hosted checkout. Kindwell does not collect card numbers, CVV, PINs, or one-time codes. Configure 1pay.cx and verify the full checkout before accepting donations, and review the legal and operational requirements for live fundraising.
+The pasted product brief describes a larger platform than the current implementation. User accounts and email verification, organizer workspaces, multi-currency fundraiser goals, country eligibility, beneficiary verification and payouts, refunds, and broader support tooling are not implemented. Application and contact email notifications require the SMTP configuration below. New donations use 1pay.cx hosted checkout. Kindwell does not collect card numbers, CVV, PINs, or one-time codes. Configure Persona, SMTP, and 1pay.cx and verify each provider integration before accepting applications or live donations; also review the legal and operational requirements for live fundraising.
 
 ## Administrator access
 
@@ -63,7 +67,27 @@ dotnet run --urls http://localhost:5080
 
 Open `/admin` to manage campaign drafts, publishing, images, goals, and donation records. Admin APIs require a role-protected, HTTP-only, same-site cookie and antiforgery token. Login is rate limited. For deployment, use HTTPS; the admin cookie is marked Secure outside Development.
 
-The comment icon on each fundraiser card opens a form for a name and comment, both public. Visitors can also comment on the fundraiser page. The Comments tab lets the administrator review and delete comments. Older comments remain attributed to "Kindwell visitor"; email addresses collected for those comments remain private and visible to administrators. Visitors should not include private details in names or comments. Comment records are deleted when their fundraiser is deleted.
+The comment icon on each fundraiser card opens a form for a name and comment, both public. Visitors can also optionally provide a private email address for a reply. The Comments tab lets the administrator review, hide, reply to, or delete comments. Email addresses remain private and visible only to administrators. Visitors should not include private details in names or comments. Comment records are deleted when their fundraiser is deleted.
+
+## Fundraiser applications, Persona, and email
+
+The public `/start/1` flow saves application progress in SQLite and resumes it with a secure, HTTP-only browser cookie. Campaign images stay in the private data directory until an administrator publishes the application. Applicants complete identity checks on Persona-hosted pages; KindWell does not request or store full Social Security numbers. Persona webhooks are signature-checked at `/api/persona/webhook`. After publication, the service asks Persona to redact the inquiry 30 days later, removes private application files, and clears stored inquiry links. Campaign contact details remain private for managing an active campaign.
+
+Configure these server-side environment variables before accepting applications. Create the Persona inquiry template and configure its webhook to send inquiry status events to the public `/api/persona/webhook` URL. Do not send API keys or webhook secrets in chat or commit them to source control.
+
+```powershell
+$env:PERSONA_API_KEY = "server-side Persona API key"
+$env:PERSONA_INQUIRY_TEMPLATE_ID = "your Persona inquiry template ID"
+$env:PERSONA_WEBHOOK_SECRET = "your Persona webhook signing secret"
+$env:SMTP_HOST = "smtp.example.com"
+$env:SMTP_PORT = "587"
+$env:SMTP_USER = "your SMTP account"
+$env:SMTP_PASSWORD = "your SMTP password"
+$env:SMTP_FROM = "Kindwell <hello@example.com>"
+$env:SMTP_SSL = "true"
+```
+
+Applications can be reviewed from the administrator dashboard. Publishing is blocked unless Persona marks the applicant verified; request-more-information, rejection, publication, and application submission actions are audited. Contact messages can be marked read, archived, and replied to; comments can be hidden or replied to. Email notifications are attempted only when SMTP is configured. Fundraiser goals are currently USD-only, matching the existing campaign and payment model.
 
 ## 1pay.cx hosted checkout
 
