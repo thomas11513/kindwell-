@@ -2160,7 +2160,10 @@ app.MapPost("/api/applications/current/submit", async (HttpContext context, IAnt
             SELECT reference_code,name,country,phone,email,title,category,beneficiary_name,beneficiary_country,
                    target_amount_minor,target_currency,short_description,story,identity_status,status,address,
                    beneficiary_relationship,identity_number,identity_method,
-                   (SELECT COUNT(*) FROM fundraiser_application_files WHERE application_id=$id AND kind='government_id')
+                   (SELECT COUNT(*) FROM fundraiser_application_files WHERE application_id=$id AND kind='government_id'),
+                   (SELECT COUNT(*) FROM fundraiser_application_files WHERE application_id=$id AND kind='beneficiary_photo'),
+                   (SELECT COUNT(*) FROM fundraiser_application_files WHERE application_id=$id AND kind='organizer_photo'),
+                   (SELECT COUNT(*) FROM fundraiser_application_files WHERE application_id=$id AND kind='profile_photo')
             FROM fundraiser_applications WHERE id=$id
             """;
         command.Parameters.AddWithValue("$id", applicationId.Value);
@@ -2170,17 +2173,18 @@ app.MapPost("/api/applications/current/submit", async (HttpContext context, IAnt
         name = reader.IsDBNull(1) ? "" : reader.GetString(1);
         email = reader.IsDBNull(4) ? "" : reader.GetString(4);
         if (reader.GetString(14) is not ("draft" or "needs_information")) return Results.Conflict(new { error = "This application has already been submitted.", reference });
-        var identityMethod = reader.IsDBNull(17) ? "" : reader.GetString(17);
+        var identityMethod = reader.IsDBNull(18) ? "" : reader.GetString(18);
         var hasGovernmentId = reader.GetInt64(19) > 0;
+        var hasRequiredPhotos = reader.GetInt64(20) > 0 && reader.GetInt64(21) > 0 && reader.GetInt64(22) > 0;
         var identityComplete = reader.GetString(13) == "manual_review"
-            && ((identityMethod.Equals("NNSC", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(reader.IsDBNull(16) ? null : reader.GetString(16)))
+            && ((identityMethod.Equals("NNSC", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(reader.IsDBNull(17) ? null : reader.GetString(17)))
                 || (identityMethod.Equals("Government-issued ID", StringComparison.OrdinalIgnoreCase) && hasGovernmentId));
-        if (name.Length < 2 || reader.IsDBNull(2) || reader.IsDBNull(3) || reader.IsDBNull(14) || reader.IsDBNull(15)
+        if (name.Length < 2 || reader.IsDBNull(2) || reader.IsDBNull(3) || reader.IsDBNull(15) || reader.IsDBNull(16)
             || !IsValidEmail(email)
             || reader.IsDBNull(5) || reader.IsDBNull(6) || reader.IsDBNull(7) || reader.IsDBNull(8)
             || reader.IsDBNull(9) || reader.IsDBNull(10) || reader.IsDBNull(11) || reader.IsDBNull(12)
-            || !identityComplete)
-            return Results.BadRequest(new { error = "Complete every step and finish identity verification before submitting." });
+            || !identityComplete || !hasRequiredPhotos)
+            return Results.BadRequest(new { error = "Complete every step, upload all required photos, and provide identity information before submitting." });
     }
 
     var submittedAt = DateTimeOffset.UtcNow.ToString("O");
