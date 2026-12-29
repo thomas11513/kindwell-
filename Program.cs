@@ -517,6 +517,42 @@ app.MapPost("/api/contact", async (HttpContext context, IAntiforgery antiforgery
     return Results.Ok(new { ok = true });
 }).RequireRateLimiting("contact").WithSummary("Send a contact or complaint message");
 
+app.MapPost("/api/withdrawals", async (HttpContext context, IAntiforgery antiforgery, CancellationToken cancellationToken) =>
+{
+    if (!await IsValidRequestToken(context, antiforgery)) return Results.BadRequest(new { error = "Please refresh and try again." });
+    if (!context.Request.HasJsonContentType()) return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+    WithdrawalRequestInput? input;
+    try { input = await context.Request.ReadFromJsonAsync<WithdrawalRequestInput>(cancellationToken); }
+    catch (JsonException) { return Results.BadRequest(new { error = "Check your withdrawal request and try again." }); }
+    var link = input?.FundraiserLink?.Trim() ?? "";
+    var phone = input?.Phone?.Trim() ?? "";
+    var platform = input?.SocialPlatform?.Trim() ?? "";
+    var handle = input?.SocialHandle?.Trim() ?? "";
+    if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        return Results.BadRequest(new { error = "Enter the full HTTPS link to your fundraiser." });
+    if (!System.Text.RegularExpressions.Regex.IsMatch(phone, @"^\+?[0-9 ()-]{7,30}$"))
+        return Results.BadRequest(new { error = "Enter a valid phone number with country code." });
+    if (!new[] { "TikTok", "Facebook", "Instagram", "Other" }.Contains(platform, StringComparer.OrdinalIgnoreCase))
+        return Results.BadRequest(new { error = "Choose a social platform." });
+    if (handle.Length is < 2 or > 100) return Results.BadRequest(new { error = "Enter your social media handle." });
+    await using var db = await OpenDatabase(cancellationToken);
+    await using var lookup = db.CreateCommand();
+    lookup.CommandText = "SELECT id FROM fundraisers WHERE slug=$slug";
+    lookup.Parameters.AddWithValue("$slug", uri.AbsolutePath.Trim('/').Replace("fundraisers/", "", StringComparison.OrdinalIgnoreCase));
+    var fundraiserId = await lookup.ExecuteScalarAsync(cancellationToken);
+    if (fundraiserId is null or DBNull) return Results.BadRequest(new { error = "We couldn't find that fundraiser link." });
+    await using var insert = db.CreateCommand();
+    insert.CommandText = "INSERT INTO withdrawal_requests(fundraiser_id,fundraiser_link,phone,social_platform,social_handle,status,created_at) VALUES($fundraiser,$link,$phone,$platform,$handle,'pending',$date)";
+    insert.Parameters.AddWithValue("$fundraiser", Convert.ToInt64(fundraiserId, CultureInfo.InvariantCulture));
+    insert.Parameters.AddWithValue("$link", link);
+    insert.Parameters.AddWithValue("$phone", phone);
+    insert.Parameters.AddWithValue("$platform", platform);
+    insert.Parameters.AddWithValue("$handle", handle);
+    insert.Parameters.AddWithValue("$date", DateTimeOffset.UtcNow.ToString("O"));
+    await insert.ExecuteNonQueryAsync(cancellationToken);
+    return Results.Ok(new { ok = true });
+}).RequireRateLimiting("contact").WithSummary("Submit a fundraiser withdrawal request");
+
 app.MapGet("/api/people/search", async (string? q, int page = 1, int pageSize = 12) =>
 {
     var search = q?.Trim() ?? "";
@@ -1054,6 +1090,45 @@ admin.MapGet("/applications", async (string? status, HttpContext context, Cancel
             status = reader.GetString(11), createdAt = reader.GetString(12), submittedAt = reader.IsDBNull(13) ? null : reader.GetString(13)
         });
     return Results.Ok(items);
+});
+admin.MapGet("/withdrawals", async (HttpContext context, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    await using var db = await OpenDatabase(cancellationToken);
+    await using var command = db.CreateCommand();
+    command.CommandText = """
+        SELECT w.id,w.fundraiser_id,f.title,w.fundraiser_link,w.phone,w.social_platform,w.social_handle,w.status,w.created_at
+        FROM withdrawal_requests w JOIN fundraisers f ON f.id=w.fundraiser_id
+        ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END,w.created_at DESC
+        """;
+    var items = new List<object>();
+    await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+    while (await reader.ReadAsync(cancellationToken))
+        items.Add(new
+        {
+            id = reader.GetInt64(0), fundraiserId = reader.GetInt64(1), title = reader.GetString(2),
+            fundraiserLink = reader.GetString(3), phone = reader.GetString(4), socialPlatform = reader.GetString(5),
+            socialHandle = reader.GetString(6), status = reader.GetString(7), createdAt = reader.GetString(8)
+        });
+    return Results.Ok(items);
+});
+admin.MapPost("/withdrawals/{id:long}/status", async (long id, HttpContext context, IAntiforgery antiforgery, CancellationToken cancellationToken) =>
+{
+    if (!await IsValidRequestToken(context, antiforgery)) return Results.BadRequest(new { error = "Please refresh and try again." });
+    WithdrawalStatusInput? input;
+    try { input = await context.Request.ReadFromJsonAsync<WithdrawalStatusInput>(cancellationToken); }
+    catch (JsonException) { return Results.BadRequest(new { error = "Choose a valid status." }); }
+    var status = input?.Status?.Trim() ?? "";
+    if (status is not ("pending" or "approved" or "rejected"))
+        return Results.BadRequest(new { error = "Choose a valid withdrawal status." });
+    await using var db = await OpenDatabase(cancellationToken);
+    await using var command = db.CreateCommand();
+    command.CommandText = "UPDATE withdrawal_requests SET status=$status WHERE id=$id";
+    command.Parameters.AddWithValue("$status", status);
+    command.Parameters.AddWithValue("$id", id);
+    return await command.ExecuteNonQueryAsync(cancellationToken) == 0
+        ? Results.NotFound()
+        : Results.Ok(new { ok = true });
 });
 admin.MapGet("/applications/{id:long}", async (long id, HttpContext context, CancellationToken cancellationToken) =>
 {
@@ -2548,6 +2623,7 @@ async Task InitializeDatabase()
         CREATE TABLE IF NOT EXISTS password_resets(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS start_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,category TEXT NOT NULL,beneficiary TEXT NOT NULL,reason TEXT NOT NULL,funds_plan TEXT NOT NULL DEFAULT '',updates_plan TEXT NOT NULL DEFAULT '',goal_usd INTEGER NOT NULL,timeline TEXT NOT NULL,name TEXT NOT NULL,email TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS fundraiser_applications(id INTEGER PRIMARY KEY AUTOINCREMENT,reference_code TEXT NOT NULL UNIQUE,resume_token_hash TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'draft',current_step INTEGER NOT NULL DEFAULT 1,name TEXT,country TEXT,phone TEXT,email TEXT,title TEXT,category TEXT,beneficiary_name TEXT,beneficiary_country TEXT,target_amount_minor INTEGER,target_currency TEXT,short_description TEXT,story TEXT,persona_inquiry_id TEXT UNIQUE,persona_hosted_url TEXT,identity_status TEXT NOT NULL DEFAULT 'not_started',identity_redact_at TEXT,identity_redacted_at TEXT,request_more_info TEXT,rejection_reason TEXT,fundraiser_id INTEGER REFERENCES fundraisers(id),created_at TEXT NOT NULL,updated_at TEXT NOT NULL,submitted_at TEXT,published_at TEXT);
+        CREATE TABLE IF NOT EXISTS withdrawal_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,fundraiser_id INTEGER NOT NULL REFERENCES fundraisers(id),fundraiser_link TEXT NOT NULL,phone TEXT NOT NULL,social_platform TEXT NOT NULL,social_handle TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_fundraiser_applications_status_date ON fundraiser_applications(status,created_at DESC);
         CREATE TABLE IF NOT EXISTS fundraiser_application_files(id INTEGER PRIMARY KEY AUTOINCREMENT,application_id INTEGER NOT NULL REFERENCES fundraiser_applications(id) ON DELETE CASCADE,kind TEXT NOT NULL,stored_name TEXT NOT NULL UNIQUE,original_name TEXT NOT NULL,content_type TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_application_files_application ON fundraiser_application_files(application_id,id);
@@ -2593,7 +2669,8 @@ async Task InitializeDatabase()
         ["address"] = "TEXT",
         ["beneficiary_relationship"] = "TEXT",
         ["identity_number"] = "TEXT",
-        ["identity_method"] = "TEXT"
+        ["identity_method"] = "TEXT",
+        ["goal_email_sent_at"] = "TEXT"
     };
     foreach (var (column, definition) in applicationColumnDefinitions)
     {
@@ -2925,6 +3002,11 @@ bool IsValidEmail(string value)
 // Returns "succeeded", "failed", "pending" or "unverified" (could not be checked with the provider).
 async Task<string> ConfirmDonationPayment(string txRef, CancellationToken cancellationToken)
 {
+    string? goalEmailAddress = null;
+    string? goalEmailName = null;
+    string? goalEmailTitle = null;
+    string? goalEmailSlug = null;
+    var goalReached = false;
     await using var db = await OpenDatabase(cancellationToken);
     await using var getDonation = db.CreateCommand();
     getDonation.CommandText = "SELECT id,fundraiser_id,amount,status,currency,COALESCE(original_amount_minor,amount),provider_transaction_id,provider,provider_mode FROM donations WHERE provider_session_id=$tx_ref";
@@ -3117,19 +3199,41 @@ async Task<string> ConfirmDonationPayment(string txRef, CancellationToken cancel
         updateFundraiser.Parameters.AddWithValue("$paid_at", paidAt);
         updateFundraiser.Parameters.AddWithValue("$fundraiser", fundraiserId);
         await updateFundraiser.ExecuteNonQueryAsync(cancellationToken);
-        await using var completedApplication = db.CreateCommand();
-        completedApplication.Transaction = (SqliteTransaction)transaction;
-        completedApplication.CommandText = """
-            UPDATE fundraiser_applications
-            SET email=NULL,phone=NULL,updated_at=$paid_at
-            WHERE fundraiser_id=$fundraiser AND status='published'
-              AND EXISTS(SELECT 1 FROM fundraisers WHERE id=$fundraiser AND published=0)
+        await using var goalQuery = db.CreateCommand();
+        goalQuery.Transaction = (SqliteTransaction)transaction;
+        goalQuery.CommandText = """
+            SELECT f.slug,f.title,f.goal,f.raised+f.reported_raised,a.email,a.name,a.goal_email_sent_at
+            FROM fundraisers f
+            LEFT JOIN fundraiser_applications a ON a.fundraiser_id=f.id
+            WHERE f.id=$fundraiser
             """;
-        completedApplication.Parameters.AddWithValue("$paid_at", paidAt);
-        completedApplication.Parameters.AddWithValue("$fundraiser", fundraiserId);
-        await completedApplication.ExecuteNonQueryAsync(cancellationToken);
+        goalQuery.Parameters.AddWithValue("$fundraiser", fundraiserId);
+        await using var goalReader = await goalQuery.ExecuteReaderAsync(cancellationToken);
+        if (await goalReader.ReadAsync(cancellationToken) && goalReader.GetInt64(2) <= goalReader.GetInt64(3)
+            && !goalReader.IsDBNull(4) && !goalReader.IsDBNull(5))
+        {
+            goalReached = goalReader.IsDBNull(6);
+            goalEmailSlug = goalReader.GetString(0);
+            goalEmailTitle = goalReader.GetString(1);
+            goalEmailAddress = goalReader.GetString(4);
+            goalEmailName = goalReader.GetString(5);
+        }
     }
     await transaction.CommitAsync(cancellationToken);
+    if (goalReached && !string.IsNullOrWhiteSpace(goalEmailAddress) && !string.IsNullOrWhiteSpace(goalEmailName)
+        && !string.IsNullOrWhiteSpace(goalEmailTitle) && !string.IsNullOrWhiteSpace(goalEmailSlug))
+    {
+        var publicBase = app.Configuration["PUBLIC_BASE_URL"]?.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(publicBase)) publicBase = "https://kindwell.care";
+        var link = $"{publicBase}/fundraisers/{Uri.EscapeDataString(goalEmailSlug)}";
+        await using var markEmail = await OpenDatabase(cancellationToken);
+        await using var markCommand = markEmail.CreateCommand();
+        markCommand.CommandText = "UPDATE fundraiser_applications SET goal_email_sent_at=$sent,updated_at=$sent WHERE fundraiser_id=$fundraiser AND goal_email_sent_at IS NULL";
+        markCommand.Parameters.AddWithValue("$sent", DateTimeOffset.UtcNow.ToString("O"));
+        markCommand.Parameters.AddWithValue("$fundraiser", fundraiserId);
+        if (await markCommand.ExecuteNonQueryAsync(cancellationToken) > 0)
+            await SendNotificationEmail(goalEmailAddress, "Your KindWell fundraiser reached its goal", $"Hello {goalEmailName},\n\nCongratulations! Your fundraiser, {goalEmailTitle}, has reached its goal.\n\nTo apply for withdrawal, please visit:\n{publicBase}/withdrawal\n\nUse this fundraiser link: {link}\n\nThe KindWell Team.");
+    }
     return "succeeded";
 }
 
@@ -3336,6 +3440,8 @@ record FundraiserInput(string Title, string Summary, string Story, string Image,
 record CampaignUpdateInput(string Title, string Body);
 record ApplicationStepInput(int Step, string? Name, string? Country, string? Address, string? Phone, string? Email, string? Title, string? Category, string? BeneficiaryName, string? BeneficiaryCountry, string? BeneficiaryRelationship, decimal? TargetAmount, string? Currency, string? ShortDescription, string? Story, string? IdentityNumber, string? IdentityMethod);
 record ApplicationReviewInput(string? Message);
+record WithdrawalRequestInput(string? FundraiserLink, string? Phone, string? SocialPlatform, string? SocialHandle);
+record WithdrawalStatusInput(string? Status);
 /// <summary>Comment text and public name supplied by a visitor.</summary>
 sealed record CreateCommentRequest(string? Name, string? Email, string? Body);
 /// <summary>Payload for the Contact Us form.</summary>

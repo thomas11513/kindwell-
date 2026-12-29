@@ -1220,6 +1220,8 @@ async function renderDashboard() {
   let applicationsLoaded = false;
   document.querySelector(".admin-tabs").insertAdjacentHTML("beforeend", `<button data-tab="applications">Applications</button>`);
   document.querySelector("#messages-tab").insertAdjacentHTML("afterend", `<section id="applications-tab" hidden><div class="admin-panel"><div class="report-heading"><div><h2>Fundraiser applications</h2><p>Review submitted applications and identity-verification status before publishing.</p></div><label>Status <select id="application-status"><option value="">All applications</option><option value="pending_review">Pending review</option><option value="needs_information">Needs information</option><option value="rejected">Rejected</option><option value="published">Published</option><option value="draft">Drafts</option></select></label></div><p class="notice" id="admin-applications-notice" role="status" aria-live="polite"></p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Reference</th><th>Fundraiser</th><th>Applicant</th><th>Identity</th><th>Status</th><th>Submitted</th><th></th></tr></thead><tbody id="admin-applications-list"></tbody></table></div><section id="application-detail" class="application-review-panel" hidden></section></div></section>`);
+  document.querySelector(".admin-tabs").insertAdjacentHTML("beforeend", `<button data-tab="withdrawals">Withdrawal requests</button>`);
+  document.querySelector("#applications-tab").insertAdjacentHTML("afterend", `<section id="withdrawals-tab" hidden><div class="admin-panel"><h2>Withdrawal requests</h2><p>Review requests submitted after a fundraiser reaches its goal.</p><p class="notice" id="admin-withdrawals-notice" role="status"></p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Fundraiser</th><th>Link</th><th>Phone</th><th>Social</th><th>Status</th><th>Submitted</th><th>Action</th></tr></thead><tbody id="admin-withdrawals-list"></tbody></table></div></div></section>`);
   const loadAdminApplications = async () => {
     const notice = document.querySelector("#admin-applications-notice");
     const status = document.querySelector("#application-status").value;
@@ -1279,13 +1281,29 @@ async function renderDashboard() {
       panel.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (issue) { notice.textContent = `Unable to open application: ${issue.message}`; }
   };
+  const loadWithdrawalRequests = async () => {
+    const notice = document.querySelector("#admin-withdrawals-notice");
+    notice.textContent = "Loading withdrawal requests…";
+    try {
+      const items = await request("/api/admin/withdrawals");
+      document.querySelector("#admin-withdrawals-list").innerHTML = items.map(item => `<tr><td>${esc(item.title)}</td><td><a href="${esc(item.fundraiserLink)}" target="_blank" rel="noopener">Open fundraiser</a></td><td>${esc(item.phone)}</td><td>${esc(item.socialPlatform)} · ${esc(item.socialHandle)}</td><td>${esc(item.status)}</td><td>${new Date(item.createdAt).toLocaleString()}</td><td><select data-withdrawal-status="${item.id}"><option${item.status === "pending" ? " selected" : ""}>pending</option><option${item.status === "approved" ? " selected" : ""}>approved</option><option${item.status === "rejected" ? " selected" : ""}>rejected</option></select></td></tr>`).join("") || `<tr><td colspan="7">No withdrawal requests yet.</td></tr>`;
+      document.querySelectorAll("[data-withdrawal-status]").forEach(select => select.addEventListener("change", async () => {
+        try {
+          await request(`/api/admin/withdrawals/${select.dataset.withdrawalStatus}/status`, { method: "POST", body: JSON.stringify({ status: select.value }) });
+          await loadWithdrawalRequests();
+        } catch (issue) { notice.textContent = issue.message; }
+      }));
+      notice.textContent = `${items.length} withdrawal request${items.length === 1 ? "" : "s"} shown.`;
+    } catch (issue) { notice.textContent = issue.message; }
+  };
   document.querySelector("#application-status").addEventListener("change", () => void loadAdminApplications());
   document.querySelectorAll(".admin-tabs button").forEach(button => button.addEventListener("click", () => {
-    for (const section of ["campaigns", "donations", "reports", "finance", "comments", "messages", "applications"]) {
+    for (const section of ["campaigns", "donations", "reports", "finance", "comments", "messages", "applications", "withdrawals"]) {
       const element = document.querySelector(`#${section}-tab`);
       if (element) element.hidden = button.dataset.tab !== section;
     }
     if (button.dataset.tab === "applications" && !applicationsLoaded) void loadAdminApplications();
+    if (button.dataset.tab === "withdrawals") void loadWithdrawalRequests();
   }));
   let reportData = null;
   let ledgerPage = 1;
@@ -1614,10 +1632,35 @@ async function renderStart(step) {
   }
 }
 
+async function renderWithdrawal() {
+  document.title = "Request a withdrawal | Kindwell";
+  appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><h1>Request a withdrawal</h1><p>Complete this form after your fundraiser reaches its goal. We will review the details and contact you using the information provided.</p><form id="withdrawal-form" class="admin-form"><label for="withdrawal-link">Fundraiser link</label><input id="withdrawal-link" type="url" autocomplete="url" required placeholder="https://kindwell.care/fundraisers/…"><label for="withdrawal-phone">Phone number with country code</label><input id="withdrawal-phone" type="tel" autocomplete="tel" required placeholder="+1 555 0100"><label for="withdrawal-platform">Social media platform</label><select id="withdrawal-platform" required><option value="">Choose a platform</option><option>TikTok</option><option>Facebook</option><option>Instagram</option><option>Other</option></select><label for="withdrawal-handle">Social media handle</label><input id="withdrawal-handle" maxlength="100" required placeholder="@yourhandle"><p class="field-hint">For security, we do not collect Social Security numbers through this form. The review team may request secure verification through an approved process.</p><button class="button" type="submit">Submit withdrawal request</button><p class="notice" id="withdrawal-notice" role="status"></p></form></section></main>${footer()}`;
+  setupMenu();
+  document.querySelector("#withdrawal-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    const notice = document.querySelector("#withdrawal-notice");
+    button.disabled = true;
+    notice.textContent = "Submitting…";
+    try {
+      await request("/api/withdrawals", { method: "POST", body: JSON.stringify({
+        fundraiserLink: document.querySelector("#withdrawal-link").value,
+        phone: document.querySelector("#withdrawal-phone").value,
+        socialPlatform: document.querySelector("#withdrawal-platform").value,
+        socialHandle: document.querySelector("#withdrawal-handle").value
+      }) });
+      document.querySelector("#withdrawal-form").reset();
+      notice.textContent = "Thank you. Your withdrawal request has been sent to the KindWell review team.";
+    } catch (issue) { notice.textContent = issue.message; }
+    button.disabled = false;
+  });
+}
+
 async function start() {
   await loadCsrf();
   const pathname = decodeURIComponent(location.pathname);
   if (pathname.startsWith("/start/")) return renderStart(pathname.slice("/start/".length).replace(/\/$/, ""));
+  if (pathname === "/withdrawal") return renderWithdrawal();
   if (pathname === "/login") return renderPublicLogin();
   if (pathname === "/signup") return renderSignup();
   if (pathname === "/payment-demo" || pathname === "/payment-demo/") return renderPaymentDemo();
