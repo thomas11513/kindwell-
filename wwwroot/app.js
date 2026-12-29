@@ -703,8 +703,22 @@ async function renderPublicLogin() {
     const notice = document.querySelector("#login-message");
     button.disabled = true; button.textContent = "Please wait…"; notice.textContent = "";
     await new Promise(resolve => setTimeout(resolve, 5000));
-    notice.textContent = "Something went wrong. Please try again later.";
-    button.disabled = false; button.textContent = "Log in";
+    try {
+      const result = await request("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: document.querySelector("#login-email").value,
+          password: document.querySelector("#login-password").value
+        })
+      });
+      if (result.admin) location.assign("/admin");
+      else notice.textContent = "Something went wrong. Please try again later.";
+    } catch {
+      notice.textContent = "Something went wrong. Please try again later.";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Log in";
+    }
   });
   document.querySelectorAll(".social-login [data-provider]").forEach(link => {
     link.addEventListener("click", async event => {
