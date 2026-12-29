@@ -763,7 +763,8 @@ async Task SendResetEmail(string to, string link)
     }
     try
     {
-        var from = Environment.GetEnvironmentVariable("SMTP_FROM") ?? "hello@kindwell.care";
+        var from = Environment.GetEnvironmentVariable("SMTP_FROM")?.Trim();
+        if (string.IsNullOrWhiteSpace(from)) from = "hello@kindwell.care";
         using var client = new System.Net.Mail.SmtpClient(host, int.TryParse(Environment.GetEnvironmentVariable("SMTP_PORT"), out var port) ? port : 587) { EnableSsl = Environment.GetEnvironmentVariable("SMTP_SSL") != "false", Timeout = 15000 };
         if (Environment.GetEnvironmentVariable("SMTP_USER") is { Length: > 0 } user) client.Credentials = new System.Net.NetworkCredential(user, Environment.GetEnvironmentVariable("SMTP_PASSWORD"));
         using var message = new System.Net.Mail.MailMessage(from, to, "Reset your Kindwell password", $"We received a request to reset your Kindwell password.\n\nChoose a new password here (the link works for 1 hour):\n{link}\n\nIf you didn't ask for this, you can safely ignore this email.");
@@ -1276,7 +1277,10 @@ admin.MapPost("/applications/{id:long}/publish", async (long id, HttpContext con
         }
         await WriteApplicationAudit(db, id, "application", id, context.User.Identity?.Name ?? "administrator", "published", $"fundraiser_id={fundraiserId}; slug={slug}", cancellationToken, (SqliteTransaction)transaction);
         await transaction.CommitAsync(cancellationToken);
-        var emailSent = await SendNotificationEmail(email, "Your KindWell fundraiser is live", $"Hello {name},\n\nYour fundraiser, {title}, has been reviewed and is now published: {app.Configuration["PUBLIC_BASE_URL"]?.TrimEnd('/')}/fundraisers/{slug}\n\nYour identity-verification data is scheduled for deletion 30 days after publication. Your campaign contact details are retained while the fundraiser is active.\n\nThe KindWell Team.");
+        var configuredPublicBase = app.Configuration["PUBLIC_BASE_URL"]?.Trim().TrimEnd('/');
+        var publicBase = string.IsNullOrWhiteSpace(configuredPublicBase) ? "https://kindwell.care" : configuredPublicBase;
+        var fundraiserLink = $"{publicBase}/fundraisers/{Uri.EscapeDataString(slug)}";
+        var emailSent = await SendNotificationEmail(email, "Your KindWell fundraiser has been published", $"Hello {name},\n\nThank you for starting a fundraiser on KindWell. Your fundraiser, {title}, has been published and is now available here:\n\n{fundraiserLink}\n\nYou can share this link with supporters.\n\nThe KindWell Team.");
         return Results.Ok(new { ok = true, fundraiserId, slug, emailSent });
     }
     catch
