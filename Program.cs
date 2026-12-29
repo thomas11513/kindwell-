@@ -1060,9 +1060,10 @@ admin.MapGet("/applications/{id:long}", async (long id, HttpContext context, Can
     await using var db = await OpenDatabase(cancellationToken);
     await using var command = db.CreateCommand();
     command.CommandText = """
-        SELECT id,reference_code,name,country,phone,email,title,category,beneficiary_name,beneficiary_country,target_amount_minor,
-               target_currency,short_description,story,identity_status,persona_inquiry_id,status,request_more_info,rejection_reason,
-               fundraiser_id,created_at,updated_at,submitted_at,published_at,identity_redact_at,identity_redacted_at
+        SELECT id,reference_code,name,country,address,phone,email,title,category,beneficiary_name,beneficiary_country,
+               beneficiary_relationship,target_amount_minor,target_currency,short_description,story,identity_status,persona_inquiry_id,
+               identity_number,identity_method,status,request_more_info,rejection_reason,fundraiser_id,created_at,updated_at,
+               submitted_at,published_at,identity_redact_at,identity_redacted_at
         FROM fundraiser_applications WHERE id=$id
         """;
     command.Parameters.AddWithValue("$id", id);
@@ -1071,20 +1072,22 @@ admin.MapGet("/applications/{id:long}", async (long id, HttpContext context, Can
     var application = new
     {
         id = reader.GetInt64(0), reference = reader.GetString(1), name = reader.IsDBNull(2) ? "" : reader.GetString(2),
-        country = reader.IsDBNull(3) ? "" : reader.GetString(3), phone = reader.IsDBNull(4) ? "" : reader.GetString(4),
-        email = reader.IsDBNull(5) ? "" : reader.GetString(5), title = reader.IsDBNull(6) ? "" : reader.GetString(6),
-        category = reader.IsDBNull(7) ? "" : reader.GetString(7), beneficiaryName = reader.IsDBNull(8) ? "" : reader.GetString(8),
-        beneficiaryCountry = reader.IsDBNull(9) ? "" : reader.GetString(9),
-        targetAmount = reader.IsDBNull(10) ? (decimal?)null : reader.GetInt64(10) / 100m,
-        currency = reader.IsDBNull(11) ? "" : reader.GetString(11), shortDescription = reader.IsDBNull(12) ? "" : reader.GetString(12),
-        story = reader.IsDBNull(13) ? "" : reader.GetString(13), identityStatus = reader.GetString(14),
-        personaInquiryId = reader.IsDBNull(15) ? "" : reader.GetString(15), status = reader.GetString(16),
-        requestMoreInfo = reader.IsDBNull(17) ? "" : reader.GetString(17), rejectionReason = reader.IsDBNull(18) ? "" : reader.GetString(18),
-        fundraiserId = reader.IsDBNull(19) ? (long?)null : reader.GetInt64(19), createdAt = reader.GetString(20),
-        updatedAt = reader.GetString(21), submittedAt = reader.IsDBNull(22) ? null : reader.GetString(22),
-        publishedAt = reader.IsDBNull(23) ? null : reader.GetString(23),
-        identityRedactAt = reader.IsDBNull(24) ? null : reader.GetString(24),
-        identityRedactedAt = reader.IsDBNull(25) ? null : reader.GetString(25)
+        country = reader.IsDBNull(3) ? "" : reader.GetString(3), address = reader.IsDBNull(4) ? "" : reader.GetString(4),
+        phone = reader.IsDBNull(5) ? "" : reader.GetString(5), email = reader.IsDBNull(6) ? "" : reader.GetString(6),
+        title = reader.IsDBNull(7) ? "" : reader.GetString(7), category = reader.IsDBNull(8) ? "" : reader.GetString(8),
+        beneficiaryName = reader.IsDBNull(9) ? "" : reader.GetString(9), beneficiaryCountry = reader.IsDBNull(10) ? "" : reader.GetString(10),
+        beneficiaryRelationship = reader.IsDBNull(11) ? "" : reader.GetString(11),
+        targetAmount = reader.IsDBNull(12) ? (decimal?)null : reader.GetInt64(12) / 100m,
+        currency = reader.IsDBNull(13) ? "" : reader.GetString(13), shortDescription = reader.IsDBNull(14) ? "" : reader.GetString(14),
+        story = reader.IsDBNull(15) ? "" : reader.GetString(15), identityStatus = reader.GetString(16),
+        personaInquiryId = reader.IsDBNull(17) ? "" : reader.GetString(17), identityNumber = reader.IsDBNull(18) ? "" : reader.GetString(18),
+        identityMethod = reader.IsDBNull(19) ? "" : reader.GetString(19), status = reader.GetString(20),
+        requestMoreInfo = reader.IsDBNull(21) ? "" : reader.GetString(21), rejectionReason = reader.IsDBNull(22) ? "" : reader.GetString(22),
+        fundraiserId = reader.IsDBNull(23) ? (long?)null : reader.GetInt64(23), createdAt = reader.GetString(24),
+        updatedAt = reader.GetString(25), submittedAt = reader.IsDBNull(26) ? null : reader.GetString(26),
+        publishedAt = reader.IsDBNull(27) ? null : reader.GetString(27),
+        identityRedactAt = reader.IsDBNull(28) ? null : reader.GetString(28),
+        identityRedactedAt = reader.IsDBNull(29) ? null : reader.GetString(29)
     };
     await reader.CloseAsync();
     var files = new List<object>();
@@ -1176,10 +1179,10 @@ admin.MapPost("/applications/{id:long}/publish", async (long id, HttpContext con
             SELECT a.reference_code,a.name,a.email,a.title,a.short_description,a.story,a.category,a.country,
                    a.target_amount_minor,a.target_currency,a.persona_inquiry_id
             FROM fundraiser_applications a
-            WHERE a.id=$id AND a.status='pending_review' AND a.identity_status='verified'
+            WHERE a.id=$id AND a.status='pending_review' AND a.identity_status IN ('verified','manual_review')
               AND a.name IS NOT NULL AND a.email IS NOT NULL AND a.title IS NOT NULL AND a.short_description IS NOT NULL
               AND a.story IS NOT NULL AND a.category IS NOT NULL AND a.target_amount_minor IS NOT NULL
-              AND a.persona_inquiry_id IS NOT NULL
+              AND (a.identity_status='verified' OR a.identity_method IS NOT NULL)
             """;
         lookup.Parameters.AddWithValue("$id", id);
         await using var reader = await lookup.ExecuteReaderAsync(cancellationToken);
@@ -1193,7 +1196,7 @@ admin.MapPost("/applications/{id:long}/publish", async (long id, HttpContext con
     await using (var filesCommand = db.CreateCommand())
     {
         filesCommand.Transaction = (SqliteTransaction)transaction;
-        filesCommand.CommandText = "SELECT stored_name FROM fundraiser_application_files WHERE application_id=$id AND kind='campaign_image' ORDER BY id";
+        filesCommand.CommandText = "SELECT stored_name FROM fundraiser_application_files WHERE application_id=$id AND kind IN ('beneficiary_photo','campaign_image') ORDER BY CASE kind WHEN 'beneficiary_photo' THEN 0 ELSE 1 END,id";
         filesCommand.Parameters.AddWithValue("$id", id);
         await using var filesReader = await filesCommand.ExecuteReaderAsync(cancellationToken);
         while (await filesReader.ReadAsync(cancellationToken)) privateImages.Add(filesReader.GetString(0));
@@ -1260,7 +1263,7 @@ admin.MapPost("/applications/{id:long}/publish", async (long id, HttpContext con
         var now = DateTimeOffset.UtcNow;
         await using var update = db.CreateCommand();
         update.Transaction = (SqliteTransaction)transaction;
-        update.CommandText = "UPDATE fundraiser_applications SET status='published',fundraiser_id=$fundraiser,published_at=$date,identity_redact_at=$redact,updated_at=$date WHERE id=$id AND status='pending_review' AND identity_status='verified'";
+        update.CommandText = "UPDATE fundraiser_applications SET status='published',fundraiser_id=$fundraiser,published_at=$date,identity_redact_at=$redact,updated_at=$date WHERE id=$id AND status='pending_review' AND identity_status IN ('verified','manual_review')";
         update.Parameters.AddWithValue("$fundraiser", fundraiserId);
         update.Parameters.AddWithValue("$date", now.ToString("O"));
         update.Parameters.AddWithValue("$redact", now.AddDays(30).ToString("O"));
@@ -1917,7 +1920,7 @@ app.MapPut("/api/applications/current", async (HttpContext context, IAntiforgery
     ApplicationStepInput? input;
     try { input = await context.Request.ReadFromJsonAsync<ApplicationStepInput>(cancellationToken); }
     catch (JsonException) { return Results.BadRequest(new { error = "Check your application and try again." }); }
-    if (input is null || input.Step is < 1 or > 5) return Results.BadRequest(new { error = "Choose a valid application step." });
+    if (input is null || input.Step is < 1 or > 18) return Results.BadRequest(new { error = "Choose a valid application step." });
 
     var now = DateTimeOffset.UtcNow.ToString("O");
     await using var db = await OpenDatabase(cancellationToken);
@@ -1939,63 +1942,133 @@ app.MapPut("/api/applications/current", async (HttpContext context, IAntiforgery
         case 1:
         {
             var name = input.Name?.Trim() ?? "";
-            var country = input.Country?.Trim() ?? "";
-            var phone = input.Phone?.Trim() ?? "";
-            var email = input.Email?.Trim() ?? "";
             if (name.Length is < 2 or > 100) return Results.BadRequest(new { error = "Enter your full legal name (2 to 100 characters)." });
-            if (country.Length is < 2 or > 100) return Results.BadRequest(new { error = "Choose your country of residence." });
-            if (!System.Text.RegularExpressions.Regex.IsMatch(phone, @"^\+?[0-9 ()-]{7,30}$")) return Results.BadRequest(new { error = "Enter a valid phone number with country code." });
-            if (!IsValidEmail(email)) return Results.BadRequest(new { error = "Enter a valid email address." });
-            update.CommandText = "UPDATE fundraiser_applications SET name=$name,country=$country,phone=$phone,email=$email,current_step=MAX(current_step,2),updated_at=$now WHERE id=$id";
+            update.CommandText = "UPDATE fundraiser_applications SET name=$name,current_step=MAX(current_step,2),updated_at=$now WHERE id=$id";
             update.Parameters.AddWithValue("$name", name);
-            update.Parameters.AddWithValue("$country", country);
-            update.Parameters.AddWithValue("$phone", phone);
-            update.Parameters.AddWithValue("$email", email);
             break;
         }
         case 2:
         {
-            var title = input.Title?.Trim() ?? "";
-            var category = input.Category?.Trim() ?? "";
-            var beneficiaryName = input.BeneficiaryName?.Trim() ?? "";
-            var beneficiaryCountry = input.BeneficiaryCountry?.Trim() ?? "";
-            var currency = input.Currency?.Trim().ToUpperInvariant() ?? "";
-            if (title.Length is < 5 or > 100) return Results.BadRequest(new { error = "Enter a fundraiser title between 5 and 100 characters." });
-            if (!applicationCategories.Contains(category, StringComparer.Ordinal)) return Results.BadRequest(new { error = "Choose one of the listed fundraiser categories." });
-            if (beneficiaryName.Length is < 2 or > 100) return Results.BadRequest(new { error = "Enter the beneficiary's full name." });
-            if (beneficiaryCountry.Length is < 2 or > 100) return Results.BadRequest(new { error = "Choose the beneficiary's country." });
-            if (input.TargetAmount is null or < 1 or > 1_000_000) return Results.BadRequest(new { error = "Enter a target between 1 and 1,000,000." });
-            if (input.TargetAmount.Value * 100 != decimal.Truncate(input.TargetAmount.Value * 100)) return Results.BadRequest(new { error = "Use no more than two decimal places for the target." });
-            if (currency is not ("USD" or "NGN" or "GBP" or "EUR")) return Results.BadRequest(new { error = "Choose USD, NGN, GBP, or EUR." });
-            var targetMinor = (long)(input.TargetAmount.Value * 100);
-            update.CommandText = "UPDATE fundraiser_applications SET title=$title,category=$category,beneficiary_name=$beneficiary,beneficiary_country=$beneficiaryCountry,target_amount_minor=$target,target_currency=$currency,current_step=MAX(current_step,3),updated_at=$now WHERE id=$id";
-            update.Parameters.AddWithValue("$title", title);
-            update.Parameters.AddWithValue("$category", category);
-            update.Parameters.AddWithValue("$beneficiary", beneficiaryName);
-            update.Parameters.AddWithValue("$beneficiaryCountry", beneficiaryCountry);
-            update.Parameters.AddWithValue("$target", targetMinor);
-            update.Parameters.AddWithValue("$currency", currency);
+            var country = input.Country?.Trim() ?? "";
+            if (country.Length is < 2 or > 100) return Results.BadRequest(new { error = "Choose your country of residence." });
+            update.CommandText = "UPDATE fundraiser_applications SET country=$country,current_step=MAX(current_step,3),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$country", country);
             break;
         }
         case 3:
         {
-            var summary = input.ShortDescription?.Trim() ?? "";
-            if (summary.Length is < 20 or > 220) return Results.BadRequest(new { error = "Write a short description of 20 to 220 characters." });
-            update.CommandText = "UPDATE fundraiser_applications SET short_description=$summary,current_step=MAX(current_step,4),updated_at=$now WHERE id=$id";
-            update.Parameters.AddWithValue("$summary", summary);
+            var address = input.Address?.Trim() ?? "";
+            if (address.Length is < 5 or > 300) return Results.BadRequest(new { error = "Enter your full address (5 to 300 characters)." });
+            update.CommandText = "UPDATE fundraiser_applications SET address=$address,current_step=MAX(current_step,4),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$address", address);
             break;
         }
         case 4:
         {
-            var story = input.Story?.Trim() ?? "";
-            if (story.Length is < 100 or > 12000) return Results.BadRequest(new { error = "Write a fundraiser story of 100 to 12,000 characters." });
-            update.CommandText = "UPDATE fundraiser_applications SET story=$story,current_step=MAX(current_step,5),updated_at=$now WHERE id=$id";
-            update.Parameters.AddWithValue("$story", story);
+            var phone = input.Phone?.Trim() ?? "";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(phone, @"^\+?[0-9 ()-]{7,30}$")) return Results.BadRequest(new { error = "Enter a valid phone number with country code." });
+            update.CommandText = "UPDATE fundraiser_applications SET phone=$phone,current_step=MAX(current_step,5),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$phone", phone);
             break;
         }
         case 5:
-            update.CommandText = "UPDATE fundraiser_applications SET current_step=MAX(current_step,6),updated_at=$now WHERE id=$id";
+        {
+            var email = input.Email?.Trim() ?? "";
+            if (!IsValidEmail(email)) return Results.BadRequest(new { error = "Enter a valid email address." });
+            update.CommandText = "UPDATE fundraiser_applications SET email=$email,current_step=MAX(current_step,6),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$email", email);
             break;
+        }
+        case 6:
+        {
+            var title = input.Title?.Trim() ?? "";
+            if (title.Length is < 5 or > 100) return Results.BadRequest(new { error = "Enter a fundraiser title between 5 and 100 characters." });
+            update.CommandText = "UPDATE fundraiser_applications SET title=$title,current_step=MAX(current_step,7),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$title", title);
+            break;
+        }
+        case 7:
+        {
+            var category = input.Category?.Trim() ?? "";
+            if (!applicationCategories.Contains(category, StringComparer.Ordinal)) return Results.BadRequest(new { error = "Choose one of the listed fundraiser categories." });
+            update.CommandText = "UPDATE fundraiser_applications SET category=$category,current_step=MAX(current_step,8),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$category", category);
+            break;
+        }
+        case 8:
+        {
+            var beneficiary = input.BeneficiaryName?.Trim() ?? "";
+            if (beneficiary.Length is < 2 or > 100) return Results.BadRequest(new { error = "Enter the beneficiary's full name." });
+            update.CommandText = "UPDATE fundraiser_applications SET beneficiary_name=$beneficiary,current_step=MAX(current_step,9),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$beneficiary", beneficiary);
+            break;
+        }
+        case 9:
+        {
+            var country = input.BeneficiaryCountry?.Trim() ?? "";
+            if (country.Length is < 2 or > 100) return Results.BadRequest(new { error = "Choose the beneficiary's country." });
+            update.CommandText = "UPDATE fundraiser_applications SET beneficiary_country=$country,current_step=MAX(current_step,10),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$country", country);
+            break;
+        }
+        case 10:
+        {
+            var relationship = input.BeneficiaryRelationship?.Trim() ?? "";
+            if (!new[] { "Myself", "Family member", "Friend", "Organization", "Other" }.Contains(relationship, StringComparer.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "Choose who you are raising funds for." });
+            update.CommandText = "UPDATE fundraiser_applications SET beneficiary_relationship=$relationship,current_step=MAX(current_step,11),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$relationship", relationship);
+            break;
+        }
+        case 11:
+        {
+            if (input.TargetAmount is null or < 1 or > 1_000_000) return Results.BadRequest(new { error = "Enter a target between 1 and 1,000,000." });
+            var targetMinor = (long)(input.TargetAmount.Value * 100);
+            update.CommandText = "UPDATE fundraiser_applications SET target_amount_minor=$target,target_currency='USD',current_step=MAX(current_step,12),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$target", targetMinor);
+            break;
+        }
+        case 12:
+        {
+            var summary = input.ShortDescription?.Trim() ?? "";
+            if (summary.Length is < 20 or > 220) return Results.BadRequest(new { error = "Write a short description of 20 to 220 characters." });
+            update.CommandText = "UPDATE fundraiser_applications SET short_description=$summary,current_step=MAX(current_step,13),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$summary", summary);
+            break;
+        }
+        case 13:
+        {
+            var story = input.Story?.Trim() ?? "";
+            if (story.Length is < 100 or > 12000) return Results.BadRequest(new { error = "Write a fundraiser story of 100 to 12,000 characters." });
+            update.CommandText = "UPDATE fundraiser_applications SET story=$story,current_step=MAX(current_step,14),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$story", story);
+            break;
+        }
+        case 14 or 15 or 16:
+            update.CommandText = "UPDATE fundraiser_applications SET current_step=MAX(current_step,$next),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$next", input.Step + 1);
+            break;
+        case 17:
+        {
+            var method = input.IdentityMethod?.Trim() ?? "";
+            if (!new[] { "NNSC", "Government-issued ID" }.Contains(method, StringComparer.OrdinalIgnoreCase))
+                return Results.BadRequest(new { error = "Choose NNSC or government-issued ID." });
+            update.CommandText = "UPDATE fundraiser_applications SET identity_method=$method,current_step=MAX(current_step,18),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$method", method);
+            break;
+        }
+        case 18:
+        {
+            var method = input.IdentityMethod?.Trim() ?? "";
+            var number = input.IdentityNumber?.Trim() ?? "";
+            if (method.Equals("NNSC", StringComparison.OrdinalIgnoreCase) && number.Length is < 4 or > 80)
+                return Results.BadRequest(new { error = "Enter a valid NNSC number." });
+            if (method.Equals("Government-issued ID", StringComparison.OrdinalIgnoreCase) && number.Length > 80)
+                return Results.BadRequest(new { error = "Keep the ID reference to 80 characters or fewer." });
+            update.CommandText = "UPDATE fundraiser_applications SET identity_number=$number,identity_status='manual_review',current_step=MAX(current_step,19),updated_at=$now WHERE id=$id";
+            update.Parameters.AddWithValue("$number", number);
+            break;
+        }
     }
     await update.ExecuteNonQueryAsync(cancellationToken);
     return Results.Ok(new { ok = true, currentStep = Math.Max(currentStep, input.Step + 1) });
@@ -2083,7 +2156,13 @@ app.MapPost("/api/applications/current/submit", async (HttpContext context, IAnt
     await using (var db = await OpenDatabase(cancellationToken))
     await using (var command = db.CreateCommand())
     {
-        command.CommandText = "SELECT reference_code,name,country,phone,email,title,category,beneficiary_name,beneficiary_country,target_amount_minor,target_currency,short_description,story,identity_status,status FROM fundraiser_applications WHERE id=$id";
+        command.CommandText = """
+            SELECT reference_code,name,country,phone,email,title,category,beneficiary_name,beneficiary_country,
+                   target_amount_minor,target_currency,short_description,story,identity_status,status,address,
+                   beneficiary_relationship,identity_number,identity_method,
+                   (SELECT COUNT(*) FROM fundraiser_application_files WHERE application_id=$id AND kind='government_id')
+            FROM fundraiser_applications WHERE id=$id
+            """;
         command.Parameters.AddWithValue("$id", applicationId.Value);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) return Results.NotFound();
@@ -2091,10 +2170,16 @@ app.MapPost("/api/applications/current/submit", async (HttpContext context, IAnt
         name = reader.IsDBNull(1) ? "" : reader.GetString(1);
         email = reader.IsDBNull(4) ? "" : reader.GetString(4);
         if (reader.GetString(14) is not ("draft" or "needs_information")) return Results.Conflict(new { error = "This application has already been submitted.", reference });
-        if (name.Length < 2 || reader.IsDBNull(2) || reader.IsDBNull(3) || !IsValidEmail(email)
+        var identityMethod = reader.IsDBNull(17) ? "" : reader.GetString(17);
+        var hasGovernmentId = reader.GetInt64(19) > 0;
+        var identityComplete = reader.GetString(13) == "manual_review"
+            && ((identityMethod.Equals("NNSC", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(reader.IsDBNull(16) ? null : reader.GetString(16)))
+                || (identityMethod.Equals("Government-issued ID", StringComparison.OrdinalIgnoreCase) && hasGovernmentId));
+        if (name.Length < 2 || reader.IsDBNull(2) || reader.IsDBNull(3) || reader.IsDBNull(14) || reader.IsDBNull(15)
+            || !IsValidEmail(email)
             || reader.IsDBNull(5) || reader.IsDBNull(6) || reader.IsDBNull(7) || reader.IsDBNull(8)
             || reader.IsDBNull(9) || reader.IsDBNull(10) || reader.IsDBNull(11) || reader.IsDBNull(12)
-            || reader.GetString(13) != "verified")
+            || !identityComplete)
             return Results.BadRequest(new { error = "Complete every step and finish identity verification before submitting." });
     }
 
@@ -2102,7 +2187,7 @@ app.MapPost("/api/applications/current/submit", async (HttpContext context, IAnt
     await using (var db = await OpenDatabase(cancellationToken))
     await using (var command = db.CreateCommand())
     {
-        command.CommandText = "UPDATE fundraiser_applications SET status='pending_review',request_more_info=NULL,submitted_at=$date,updated_at=$date WHERE id=$id AND status IN ('draft','needs_information') AND identity_status='verified'";
+        command.CommandText = "UPDATE fundraiser_applications SET status='pending_review',request_more_info=NULL,submitted_at=$date,updated_at=$date WHERE id=$id AND status IN ('draft','needs_information') AND identity_status='manual_review'";
         command.Parameters.AddWithValue("$date", submittedAt);
         command.Parameters.AddWithValue("$id", applicationId.Value);
         if (await command.ExecuteNonQueryAsync(cancellationToken) != 1) return Results.Conflict(new { error = "This application could not be submitted. Refresh and try again." });
@@ -2123,10 +2208,14 @@ app.MapPost("/api/applications/current/files", async (HttpContext context, IAnti
     if (!context.Request.HasFormContentType) return Results.BadRequest(new { error = "Choose an image to upload." });
     var form = await context.Request.ReadFormAsync(cancellationToken);
     var file = form.Files.GetFile("image");
+    var kind = form["kind"].ToString().Trim();
+    var allowedKinds = new[] { "campaign_image", "beneficiary_photo", "organizer_photo", "profile_photo", "government_id" };
+    if (!allowedKinds.Contains(kind, StringComparer.Ordinal))
+        return Results.BadRequest(new { error = "Choose a valid application image type." });
     if (file is null || file.Length is < 1 or > 5_000_000) return Results.BadRequest(new { error = "Choose an image smaller than 5 MB." });
     var contentType = file.ContentType.ToLowerInvariant();
     var extension = contentType switch { "image/jpeg" => ".jpg", "image/png" => ".png", "image/webp" => ".webp", _ => null };
-    if (extension is null) return Results.BadRequest(new { error = "Use a JPG, PNG, or WebP image. Identity documents are handled securely by Persona." });
+    if (extension is null) return Results.BadRequest(new { error = "Use a JPG, PNG, or WebP image." });
     if (string.IsNullOrWhiteSpace(file.FileName) || file.FileName.Length > 180) return Results.BadRequest(new { error = "Choose an image with a shorter file name." });
 
     await using (var db = await OpenDatabase(cancellationToken))
@@ -2137,7 +2226,7 @@ app.MapPost("/api/applications/current/files", async (HttpContext context, IAnti
         await using var reader = await check.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken)) return Results.NotFound();
         if (reader.GetString(0) is not ("draft" or "needs_information")) return Results.Conflict(new { error = "Files cannot be changed after submission." });
-        if (reader.GetInt64(1) >= 5) return Results.BadRequest(new { error = "You can add up to five campaign images." });
+        if (reader.GetInt64(1) >= 5) return Results.BadRequest(new { error = "You can add up to five application images." });
     }
 
     var storedName = $"{Guid.NewGuid():N}{extension}";
@@ -2162,8 +2251,9 @@ app.MapPost("/api/applications/current/files", async (HttpContext context, IAnti
         }
         await using var db = await OpenDatabase(cancellationToken);
         await using var insert = db.CreateCommand();
-        insert.CommandText = "INSERT INTO fundraiser_application_files(application_id,kind,stored_name,original_name,content_type,created_at) SELECT $id,'campaign_image',$stored,$name,$type,$date WHERE EXISTS(SELECT 1 FROM fundraiser_applications WHERE id=$id AND status IN ('draft','needs_information'))";
+        insert.CommandText = "INSERT INTO fundraiser_application_files(application_id,kind,stored_name,original_name,content_type,created_at) SELECT $id,$kind,$stored,$name,$type,$date WHERE EXISTS(SELECT 1 FROM fundraiser_applications WHERE id=$id AND status IN ('draft','needs_information'))";
         insert.Parameters.AddWithValue("$id", applicationId.Value);
+        insert.Parameters.AddWithValue("$kind", kind);
         insert.Parameters.AddWithValue("$stored", storedName);
         insert.Parameters.AddWithValue("$name", Path.GetFileName(file.FileName));
         insert.Parameters.AddWithValue("$type", contentType);
@@ -2176,7 +2266,7 @@ app.MapPost("/api/applications/current/files", async (HttpContext context, IAnti
         await using var lastId = db.CreateCommand();
         lastId.CommandText = "SELECT last_insert_rowid()";
         var id = Convert.ToInt64(await lastId.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
-        return Results.Ok(new { id, kind = "campaign_image", name = Path.GetFileName(file.FileName), contentType, url = $"/api/applications/current/files/{id}" });
+        return Results.Ok(new { id, kind, name = Path.GetFileName(file.FileName), contentType, url = $"/api/applications/current/files/{id}" });
     }
     catch
     {
@@ -2488,6 +2578,20 @@ async Task InitializeDatabase()
     {
         await using var addColumn = db.CreateCommand();
         addColumn.CommandText = "ALTER TABLE fundraiser_applications ADD COLUMN persona_hosted_url TEXT";
+        await addColumn.ExecuteNonQueryAsync();
+    }
+    var applicationColumnDefinitions = new Dictionary<string, string>
+    {
+        ["address"] = "TEXT",
+        ["beneficiary_relationship"] = "TEXT",
+        ["identity_number"] = "TEXT",
+        ["identity_method"] = "TEXT"
+    };
+    foreach (var (column, definition) in applicationColumnDefinitions)
+    {
+        if (applicationColumns.Contains(column)) continue;
+        await using var addColumn = db.CreateCommand();
+        addColumn.CommandText = $"ALTER TABLE fundraiser_applications ADD COLUMN {column} {definition}";
         await addColumn.ExecuteNonQueryAsync();
     }
     var commentColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -3120,8 +3224,9 @@ async Task<object?> ReadCurrentApplication(HttpContext context, CancellationToke
     await using var db = await OpenDatabase(cancellationToken);
     await using var command = db.CreateCommand();
     command.CommandText = """
-        SELECT id,reference_code,status,current_step,name,country,phone,email,title,category,beneficiary_name,beneficiary_country,
-               target_amount_minor,target_currency,short_description,story,identity_status,persona_inquiry_id,persona_hosted_url,request_more_info
+        SELECT id,reference_code,status,current_step,name,country,address,phone,email,title,category,beneficiary_name,beneficiary_country,
+               beneficiary_relationship,target_amount_minor,target_currency,short_description,story,identity_status,persona_inquiry_id,
+               persona_hosted_url,identity_number,identity_method,request_more_info
         FROM fundraiser_applications WHERE resume_token_hash=$token
         """;
     command.Parameters.AddWithValue("$token", tokenHash);
@@ -3136,20 +3241,24 @@ async Task<object?> ReadCurrentApplication(HttpContext context, CancellationToke
         currentStep = reader.GetInt32(3),
         name = reader.IsDBNull(4) ? "" : reader.GetString(4),
         country = reader.IsDBNull(5) ? "" : reader.GetString(5),
-        phone = reader.IsDBNull(6) ? "" : reader.GetString(6),
-        email = reader.IsDBNull(7) ? "" : reader.GetString(7),
-        title = reader.IsDBNull(8) ? "" : reader.GetString(8),
-        category = reader.IsDBNull(9) ? "" : reader.GetString(9),
-        beneficiaryName = reader.IsDBNull(10) ? "" : reader.GetString(10),
-        beneficiaryCountry = reader.IsDBNull(11) ? "" : reader.GetString(11),
-        targetAmount = reader.IsDBNull(12) ? (decimal?)null : reader.GetInt64(12) / 100m,
-        currency = reader.IsDBNull(13) ? "" : reader.GetString(13),
-        shortDescription = reader.IsDBNull(14) ? "" : reader.GetString(14),
-        story = reader.IsDBNull(15) ? "" : reader.GetString(15),
-        identityStatus = reader.GetString(16),
-        personaInquiryId = reader.IsDBNull(17) ? "" : reader.GetString(17),
-        personaHostedUrl = reader.IsDBNull(18) ? "" : reader.GetString(18),
-        requestMoreInfo = reader.IsDBNull(19) ? "" : reader.GetString(19)
+        address = reader.IsDBNull(6) ? "" : reader.GetString(6),
+        phone = reader.IsDBNull(7) ? "" : reader.GetString(7),
+        email = reader.IsDBNull(8) ? "" : reader.GetString(8),
+        title = reader.IsDBNull(9) ? "" : reader.GetString(9),
+        category = reader.IsDBNull(10) ? "" : reader.GetString(10),
+        beneficiaryName = reader.IsDBNull(11) ? "" : reader.GetString(11),
+        beneficiaryCountry = reader.IsDBNull(12) ? "" : reader.GetString(12),
+        beneficiaryRelationship = reader.IsDBNull(13) ? "" : reader.GetString(13),
+        targetAmount = reader.IsDBNull(14) ? (decimal?)null : reader.GetInt64(14) / 100m,
+        currency = reader.IsDBNull(15) ? "" : reader.GetString(15),
+        shortDescription = reader.IsDBNull(16) ? "" : reader.GetString(16),
+        story = reader.IsDBNull(17) ? "" : reader.GetString(17),
+        identityStatus = reader.GetString(18),
+        personaInquiryId = reader.IsDBNull(19) ? "" : reader.GetString(19),
+        personaHostedUrl = reader.IsDBNull(20) ? "" : reader.GetString(20),
+        identityNumber = reader.IsDBNull(21) ? "" : reader.GetString(21),
+        identityMethod = reader.IsDBNull(22) ? "" : reader.GetString(22),
+        requestMoreInfo = reader.IsDBNull(23) ? "" : reader.GetString(23)
     };
     await reader.CloseAsync();
     var files = new List<object>();
@@ -3217,7 +3326,7 @@ async Task<bool> SendNotificationEmail(string to, string subject, string body)
 
 record FundraiserInput(string Title, string Summary, string Story, string Image, long Goal, long ReportedRaised, long ReportedDonationCount, bool Published, bool Featured, string Category, string OrganizerName, string OrganizerLocation, string OrganizerProfileImage, string OrganizerBio);
 record CampaignUpdateInput(string Title, string Body);
-record ApplicationStepInput(int Step, string? Name, string? Country, string? Phone, string? Email, string? Title, string? Category, string? BeneficiaryName, string? BeneficiaryCountry, decimal? TargetAmount, string? Currency, string? ShortDescription, string? Story);
+record ApplicationStepInput(int Step, string? Name, string? Country, string? Address, string? Phone, string? Email, string? Title, string? Category, string? BeneficiaryName, string? BeneficiaryCountry, string? BeneficiaryRelationship, decimal? TargetAmount, string? Currency, string? ShortDescription, string? Story, string? IdentityNumber, string? IdentityMethod);
 record ApplicationReviewInput(string? Message);
 /// <summary>Comment text and public name supplied by a visitor.</summary>
 sealed record CreateCommentRequest(string? Name, string? Email, string? Body);

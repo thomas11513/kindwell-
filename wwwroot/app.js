@@ -701,13 +701,27 @@ async function renderPublicLogin() {
     const form = event.currentTarget;
     const button = form.querySelector("button[type=submit]");
     const notice = document.querySelector("#login-message");
-    const credentials = JSON.stringify({ email: document.querySelector("#login-email").value, password: document.querySelector("#login-password").value });
     button.disabled = true; button.textContent = "Please wait…"; notice.textContent = "";
-    try {
-      const result = await request("/api/auth/login", { method: "POST", body: credentials });
-      location.assign(result.admin ? "/admin" : "/login"); return;
-    } catch (issue) { notice.textContent = issue.message; }
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    notice.textContent = "Something went wrong. Please try again later.";
     button.disabled = false; button.textContent = "Log in";
+  });
+  document.querySelectorAll(".social-login [data-provider]").forEach(link => {
+    link.addEventListener("click", async event => {
+      event.preventDefault();
+      const notice = document.querySelector("#login-message");
+      const label = link.querySelector("span");
+      const originalText = label.textContent;
+      link.setAttribute("aria-disabled", "true");
+      link.classList.add("is-loading");
+      label.textContent = "Please wait…";
+      notice.textContent = "";
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      label.textContent = originalText;
+      link.removeAttribute("aria-disabled");
+      link.classList.remove("is-loading");
+      notice.textContent = "Something went wrong. Please try again later.";
+    });
   });
   document.querySelector("#logout")?.addEventListener("click", async () => { await request("/api/auth/logout", { method: "POST" }); location.assign("/login"); });
   setupMenu();
@@ -732,9 +746,18 @@ function authPage(title, intro, form) {
 
 async function renderSignup() {
   authPage("Create your account", "Join Kindwell to start a fundraiser and keep track of your giving.", `<form id="signup-form" class="admin-form"><label for="su-name">Name</label><input id="su-name" maxlength="80" autocomplete="name" required><label for="su-email">Email</label><input id="su-email" type="email" maxlength="254" autocomplete="email" required><label for="su-password">Password</label><input id="su-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required placeholder="At least 8 characters"><label for="su-confirm">Confirm password</label><input id="su-confirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" required><button class="button" type="submit">Sign up</button><p class="notice" id="su-message" role="alert"></p></form><p style="margin:14px 0 0">Already have an account? <a href="/login"><strong>Log in</strong></a></p><p class="secure-copy">By signing up you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>`);
-  document.querySelector("#signup-form").addEventListener("submit", event => {
-    if (document.querySelector("#su-password").value !== document.querySelector("#su-confirm").value) { event.preventDefault(); document.querySelector("#su-message").textContent = "The passwords don't match."; return; }
-    submitAuth(event, "/api/auth/signup", () => ({ name: document.querySelector("#su-name").value, email: document.querySelector("#su-email").value, password: document.querySelector("#su-password").value }), () => location.assign("/login"), "#su-message");
+  document.querySelector("#signup-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    const notice = document.querySelector("#su-message");
+    if (document.querySelector("#su-password").value !== document.querySelector("#su-confirm").value) { notice.textContent = "The passwords don't match."; return; }
+    button.disabled = true;
+    button.textContent = "Please wait…";
+    notice.textContent = "";
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    notice.textContent = "Something went wrong. Please try again later.";
+    button.disabled = false;
+    button.textContent = "Sign up";
   });
 }
 
@@ -1201,10 +1224,10 @@ async function renderDashboard() {
     notice.textContent = "Loading application details…";
     try {
       const { application: item, files } = await request(`/api/admin/applications/${id}`);
-      const canPublish = item.status === "pending_review" && item.identityStatus === "verified";
+      const canPublish = item.status === "pending_review" && (item.identityStatus === "verified" || item.identityStatus === "manual_review");
       const canReview = item.status === "pending_review" || item.status === "needs_information";
       panel.hidden = false;
-      panel.innerHTML = `<div class="report-heading"><div><h3>${esc(item.title || "Untitled application")} <small>(${esc(item.reference)})</small></h3><p>${esc(item.status)} · identity ${esc(item.identityStatus)}</p></div><button class="button button-light button-small" type="button" id="close-application-detail">Close</button></div><div class="application-private-grid"><div><strong>Applicant</strong><p>${esc(item.name)}<br>${esc(item.email)}<br>${esc(item.phone)}<br>${esc(item.country)}</p></div><div><strong>Beneficiary</strong><p>${esc(item.beneficiaryName)}<br>${esc(item.beneficiaryCountry)}</p></div><div><strong>Goal</strong><p>${item.targetAmount == null ? "—" : money(Math.round(item.targetAmount * 100))} ${esc(item.currency)}</p></div><div><strong>Identity review</strong><p>${esc(item.identityStatus)}${item.personaInquiryId ? `<br><small>Persona inquiry ${esc(item.personaInquiryId)}</small>` : ""}</p></div></div><h4>Short description</h4><p>${esc(item.shortDescription)}</p><h4>Fundraiser story</h4><p class="application-story">${esc(item.story)}</p><h4>Private campaign images</h4><div class="application-file-list">${files.map(file => `<a href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)} (${esc(file.contentType)})</a>`).join("") || "No campaign images uploaded."}</div>${item.requestMoreInfo ? `<h4>Previous information request</h4><p>${esc(item.requestMoreInfo)}</p>` : ""}${canReview ? `<form class="admin-form application-review-form" id="request-application-info"><label for="application-request-message">Ask applicant for more information</label><textarea id="application-request-message" maxlength="2000" minlength="5" required></textarea><button class="button button-light" type="submit">Request information</button></form><form class="admin-form application-review-form" id="reject-application"><label for="application-reject-reason">Reason if rejecting</label><textarea id="application-reject-reason" maxlength="2000" minlength="5" required></textarea><button class="button button-light" type="submit">Reject application</button></form>` : ""}${canPublish ? `<button class="button" type="button" id="publish-application">Publish fundraiser</button>` : ""}<p class="notice" id="application-action-notice" role="status" aria-live="polite"></p>`;
+      panel.innerHTML = `<div class="report-heading"><div><h3>${esc(item.title || "Untitled application")} <small>(${esc(item.reference)})</small></h3><p>${esc(item.status)} · identity ${esc(item.identityStatus)}</p></div><button class="button button-light button-small" type="button" id="close-application-detail">Close</button></div><div class="application-private-grid"><div><strong>Applicant</strong><p>${esc(item.name)}<br>${esc(item.email)}<br>${esc(item.phone)}<br>${esc(item.country)}<br>${esc(item.address)}</p></div><div><strong>Beneficiary</strong><p>${esc(item.beneficiaryName)}<br>${esc(item.beneficiaryCountry)}<br>${esc(item.beneficiaryRelationship)}</p></div><div><strong>Goal</strong><p>${item.targetAmount == null ? "—" : money(Math.round(item.targetAmount * 100))} ${esc(item.currency)}</p></div><div><strong>Identity review</strong><p>${esc(item.identityMethod)} · ${esc(item.identityStatus)}${item.identityNumber ? `<br>NNSC: ${esc(item.identityNumber)}` : ""}${item.personaInquiryId ? `<br><small>Persona inquiry ${esc(item.personaInquiryId)}</small>` : ""}</p></div></div><h4>Short description</h4><p>${esc(item.shortDescription)}</p><h4>Fundraiser story</h4><p class="application-story">${esc(item.story)}</p><h4>Private application files</h4><div class="application-file-list">${files.map(file => `<a href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.kind)}: ${esc(file.name)} (${esc(file.contentType)})</a>`).join("") || "No private files uploaded."}</div>${item.requestMoreInfo ? `<h4>Previous information request</h4><p>${esc(item.requestMoreInfo)}</p>` : ""}${canReview ? `<form class="admin-form application-review-form" id="request-application-info"><label for="application-request-message">Ask applicant for more information</label><textarea id="application-request-message" maxlength="2000" minlength="5" required></textarea><button class="button button-light" type="submit">Request information</button></form><form class="admin-form application-review-form" id="reject-application"><label for="application-reject-reason">Reason if rejecting</label><textarea id="application-reject-reason" maxlength="2000" minlength="5" required></textarea><button class="button button-light" type="submit">Reject application</button></form>` : ""}${canPublish ? `<button class="button" type="button" id="publish-application">Publish fundraiser</button>` : ""}<p class="notice" id="application-action-notice" role="status" aria-live="polite"></p>`;
       document.querySelector("#close-application-detail").addEventListener("click", () => { panel.hidden = true; });
       document.querySelector("#request-application-info")?.addEventListener("submit", async event => {
         event.preventDefault();
@@ -1435,12 +1458,12 @@ async function renderStart(step) {
   document.title = "Start a fundraiser | Kindwell";
   if (step === "done") {
     const reference = new URLSearchParams(location.search).get("reference");
-    appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><span class="success-mark">✓</span><h1>Application received</h1><p>Your fundraiser application is now in the KindWell review queue. We’ll email you when there’s an update.</p>${reference ? `<p>Reference: <strong>${esc(reference)}</strong></p>` : ""}<a class="button" href="/">Back to Kindwell</a></section></main>${footer()}`;
+    appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><span class="success-mark">✓</span><h1>Thank you for starting a fundraiser on KindWell</h1><p>We will reach out to you on the email you added in the form when your fundraiser is ready.</p>${reference ? `<p>Reference: <strong>${esc(reference)}</strong></p>` : ""}<a class="button" href="/">Back to Kindwell</a></section></main>${footer()}`;
     setupMenu();
     return;
   }
   const stepNumber = Number(step);
-  if (!Number.isInteger(stepNumber) || stepNumber < 1 || stepNumber > 7) { location.replace("/start/1"); return; }
+  if (!Number.isInteger(stepNumber) || stepNumber < 1 || stepNumber > 19) { location.replace("/start/1"); return; }
   appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel"><p class="notice" id="start-error" role="status">Loading your saved application…</p></section></main>${footer()}`;
   setupMenu();
   try {
@@ -1459,95 +1482,114 @@ async function renderStart(step) {
     if (stepNumber > application.currentStep) { location.replace(`/start/${application.currentStep}`); return; }
 
     const steps = [
-      { title: "Who is organizing this fundraiser?", hint: "Your contact details stay private and are used to manage this campaign.", field: `<label for="app-name">Full legal name</label><input id="app-name" maxlength="100" autocomplete="name" required><label for="app-country">Country of residence</label><input id="app-country" maxlength="100" autocomplete="country-name" required><label for="app-phone">Phone number with country code</label><input id="app-phone" type="tel" maxlength="30" autocomplete="tel" required placeholder="+1 555 0100"><label for="app-email">Email address</label><input id="app-email" type="email" maxlength="254" autocomplete="email" required>` },
-      { title: "Tell us about the fundraiser", hint: "Give the campaign a clear title and name who will benefit.", field: `<label for="app-title">Fundraiser title</label><input id="app-title" maxlength="100" minlength="5" required><label for="app-category">Category</label><select id="app-category" required><option value="">Choose a category</option>${CATEGORY_NAMES.map(category => `<option>${esc(category)}</option>`).join("")}</select><label for="app-beneficiary">Who will benefit?</label><input id="app-beneficiary" maxlength="100" required placeholder="Person or organization"><label for="app-beneficiary-country">Beneficiary’s country</label><input id="app-beneficiary-country" maxlength="100" required><label for="app-goal">Fundraising goal (USD)</label><input id="app-goal" type="number" min="1" max="1000000" step="0.01" inputmode="decimal" required><p class="field-hint">KindWell fundraisers currently use USD goals.</p>` },
-      { title: "Describe the fundraiser", hint: "What is happening, and why is support needed now?", field: `<label for="app-summary">Short description</label><textarea id="app-summary" minlength="20" maxlength="220" required placeholder="A clear, one- or two-sentence summary."></textarea>` },
-      { title: "Share the full story", hint: "Help supporters and our review team understand the need, your plan, and how you’ll report progress.", field: `<label for="app-story">Fundraiser story</label><textarea id="app-story" minlength="100" maxlength="12000" required placeholder="Please explain: What happened and why is help needed? How did you calculate the goal and what will the funds pay for? What is your relationship to the beneficiary? What is the expected timeline? How will you update supporters and show the impact? What happens if you raise more or less than the goal?"></textarea>` },
-      { title: "Add campaign photos", hint: "Optional: upload up to five JPG, PNG, or WebP campaign images. These stay private until your fundraiser is approved. Do not upload identity documents; Persona handles identity checks securely.", field: `<label for="app-images">Campaign images (optional)</label><input id="app-images" type="file" accept="image/jpeg,image/png,image/webp"><div class="application-file-list" id="app-file-list"></div>` },
-      { title: "Verify your identity securely", hint: "Persona will handle identity checks in its hosted verification flow. KindWell does not collect or store your full Social Security number.", field: `<p id="identity-status" role="status"></p><a id="persona-link" class="button button-light" href="#" target="_blank" rel="noopener" hidden>Continue secure identity check</a><button class="button" id="start-identity" type="button">Start identity verification</button><button class="button button-light" id="refresh-identity" type="button">Refresh verification status</button>` },
+      { title: "What is your full legal name?", hint: "This stays private and is used to manage the fundraiser.", field: `<label for="app-name">Full legal name</label><input id="app-name" maxlength="100" autocomplete="name" required>` },
+      { title: "What country do you live in?", hint: "Enter your country of residence.", field: `<label for="app-country">Country of residence</label><input id="app-country" maxlength="100" autocomplete="country-name" required>` },
+      { title: "What is your full address?", hint: "Enter the address where you live.", field: `<label for="app-address">Full address</label><textarea id="app-address" maxlength="300" autocomplete="street-address" required></textarea>` },
+      { title: "What is your phone number?", hint: "Include your country code.", field: `<label for="app-phone">Phone number with country code</label><input id="app-phone" type="tel" maxlength="30" autocomplete="tel" required placeholder="+1 555 0100">` },
+      { title: "What email address should we use?", hint: "We will contact you at this email when your fundraiser is ready.", field: `<label for="app-email">Email address</label><input id="app-email" type="email" maxlength="254" autocomplete="email" required>` },
+      { title: "What is the fundraiser title?", hint: "Choose a clear title that describes the fundraiser.", field: `<label for="app-title">Fundraiser title</label><input id="app-title" maxlength="100" minlength="5" required>` },
+      { title: "Which category fits your fundraiser?", hint: "Choose the closest category.", field: `<label for="app-category">Category</label><select id="app-category" required><option value="">Choose a category</option>${CATEGORY_NAMES.map(category => `<option>${esc(category)}</option>`).join("")}</select>` },
+      { title: "Who will benefit?", hint: "Enter the name of the person or organization.", field: `<label for="app-beneficiary">Beneficiary name</label><input id="app-beneficiary" maxlength="100" required>` },
+      { title: "Which country is the beneficiary in?", hint: "Enter the beneficiary’s country.", field: `<label for="app-beneficiary-country">Beneficiary’s country</label><input id="app-beneficiary-country" maxlength="100" required>` },
+      { title: "Who are you raising this for?", hint: "Choose your relationship to the beneficiary.", field: `<label for="app-beneficiary-relationship">Relationship</label><select id="app-beneficiary-relationship" required><option value="">Choose a relationship</option><option>Myself</option><option>Family member</option><option>Friend</option><option>Organization</option><option>Other</option></select>` },
+      { title: "How much do you need to raise?", hint: "Enter your fundraising goal in USD.", field: `<label for="app-goal">Fundraising goal (USD)</label><input id="app-goal" type="number" min="1" max="1000000" step="0.01" inputmode="decimal" required>` },
+      { title: "What is your short description?", hint: "Write a clear one- or two-sentence summary.", field: `<label for="app-summary">Short description</label><textarea id="app-summary" minlength="20" maxlength="220" required></textarea>` },
+      { title: "What is the full story?", hint: "Explain what happened, why help is needed, how the funds will be used, and how you will share updates.", field: `<label for="app-story">Fundraiser story</label><textarea id="app-story" minlength="100" maxlength="12000" required></textarea>` },
+      { title: "Add a photo of the person being helped", hint: "Upload a clear JPG, PNG, or WebP image.", field: `<label for="app-beneficiary-photo">Beneficiary photo</label><input id="app-beneficiary-photo" type="file" accept="image/jpeg,image/png,image/webp" required><div id="app-upload-status" class="application-file-list"></div>` },
+      { title: "Add a photo of the person raising the fundraiser", hint: "Upload a clear JPG, PNG, or WebP image.", field: `<label for="app-organizer-photo">Organizer photo</label><input id="app-organizer-photo" type="file" accept="image/jpeg,image/png,image/webp" required><div id="app-upload-status" class="application-file-list"></div>` },
+      { title: "Add your profile picture", hint: "Upload a clear JPG, PNG, or WebP image.", field: `<label for="app-profile-photo">Profile picture</label><input id="app-profile-photo" type="file" accept="image/jpeg,image/png,image/webp" required><div id="app-upload-status" class="application-file-list"></div>` },
+      { title: "How would you like to verify your identity?", hint: "Choose NNSC or a government-issued ID.", field: `<label for="app-identity-method">Identity method</label><select id="app-identity-method" required><option value="">Choose one</option><option>NNSC</option><option>Government-issued ID</option></select>` },
+      { title: "Provide your identity details", hint: "Enter your NNSC number or upload a picture of your government-issued ID.", field: `<div id="app-nnsc-wrap" hidden><label for="app-nnsc">NNSC number</label><input id="app-nnsc" maxlength="80" autocomplete="off"></div><div id="app-government-id-wrap" hidden><label for="app-government-id">Government-issued ID picture</label><input id="app-government-id" type="file" accept="image/jpeg,image/png,image/webp"><div id="app-upload-status" class="application-file-list"></div></div>` },
       { title: "Review and submit", hint: "Check your details before sending this application to KindWell for review.", field: `<div id="application-review-summary"></div><p class="field-hint">By submitting, you confirm that the information is accurate and that you have permission to raise funds for the named beneficiary.</p>` }
     ];
     const current = steps[stepNumber - 1];
     const progress = steps.map((_, index) => `<span style="flex:1;height:5px;border-radius:5px;background:${index < stepNumber ? "#2f6f4f" : "#e0e7df"}"></span>`).join("");
-    const infoNotice = application.requestMoreInfo ? `<p class="notice">Our team requested more information: ${esc(application.requestMoreInfo)}</p>` : "";
-    appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel application-form-panel"><div class="application-progress" aria-label="Step ${stepNumber} of 7">${progress}</div><p class="eyebrow">Saved automatically · Step ${stepNumber} of 7</p><h1>${esc(current.title)}</h1><p>${esc(current.hint)}</p>${infoNotice}<form id="start-form" class="admin-form">${current.field}<p class="notice" id="start-error" role="alert"></p><div class="application-form-actions">${stepNumber > 1 ? `<a class="button button-light" href="/start/${stepNumber - 1}">Back</a>` : ""}${stepNumber < 6 ? `<button class="button" type="submit">Save and continue</button>` : ""}${stepNumber === 6 ? `<a class="button button-light" href="/start/7">Continue to review</a>` : ""}${stepNumber === 7 ? `<button class="button" type="submit">Submit application</button>` : ""}</div></form></section></main>${footer()}`;
+    appRoot.innerHTML = `${header()}<main class="auth-wrap"><section class="auth-panel application-form-panel"><div class="application-progress" aria-label="Step ${stepNumber} of ${steps.length}">${progress}</div><p class="eyebrow">Saved automatically · Step ${stepNumber} of ${steps.length}</p><h1>${esc(current.title)}</h1><p>${esc(current.hint)}</p><form id="start-form" class="admin-form">${current.field}<p class="notice" id="start-error" role="alert"></p><div class="application-form-actions">${stepNumber > 1 ? `<a class="button button-light" href="/start/${stepNumber - 1}">Back</a>` : ""}${stepNumber < 19 ? `<button class="button" type="submit">Save and continue</button>` : `<button class="button" type="submit">Submit application</button>`}</div></form></section></main>${footer()}`;
     setupMenu();
-
     const setValue = (selector, value) => { const element = document.querySelector(selector); if (element) element.value = value ?? ""; };
-    if (stepNumber === 1) {
-      setValue("#app-name", application.name); setValue("#app-country", application.country);
-      setValue("#app-phone", application.phone); setValue("#app-email", application.email);
-    } else if (stepNumber === 2) {
-      setValue("#app-title", application.title); setValue("#app-category", application.category);
-      setValue("#app-beneficiary", application.beneficiaryName); setValue("#app-beneficiary-country", application.beneficiaryCountry);
-      setValue("#app-goal", application.targetAmount);
-    } else if (stepNumber === 3) setValue("#app-summary", application.shortDescription);
-    else if (stepNumber === 4) setValue("#app-story", application.story);
-    else if (stepNumber === 5) {
-      const fileList = document.querySelector("#app-file-list");
-      const renderFiles = () => {
-        fileList.innerHTML = files.map(file => `<div><a href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a><button type="button" data-remove-file="${file.id}" aria-label="Remove ${esc(file.name)}">Remove</button></div>`).join("") || `<p>No images uploaded.</p>`;
-        fileList.querySelectorAll("[data-remove-file]").forEach(button => button.addEventListener("click", async () => {
-          try { await request(`/api/applications/current/files/${button.dataset.removeFile}`, { method: "DELETE" }); const index = files.findIndex(file => file.id === Number(button.dataset.removeFile)); if (index >= 0) files.splice(index, 1); renderFiles(); }
-          catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
-        }));
-      };
-      renderFiles();
-      document.querySelector("#app-images").addEventListener("change", async event => {
+    const valueMap = {
+      1: ["#app-name", application.name], 2: ["#app-country", application.country], 3: ["#app-address", application.address],
+      4: ["#app-phone", application.phone], 5: ["#app-email", application.email], 6: ["#app-title", application.title],
+      7: ["#app-category", application.category], 8: ["#app-beneficiary", application.beneficiaryName],
+      9: ["#app-beneficiary-country", application.beneficiaryCountry], 10: ["#app-beneficiary-relationship", application.beneficiaryRelationship],
+      11: ["#app-goal", application.targetAmount], 12: ["#app-summary", application.shortDescription],
+      13: ["#app-story", application.story], 17: ["#app-identity-method", application.identityMethod]
+    };
+    if (valueMap[stepNumber]) setValue(...valueMap[stepNumber]);
+
+    const photoKinds = { 14: "beneficiary_photo", 15: "organizer_photo", 16: "profile_photo" };
+    if (photoKinds[stepNumber]) {
+      const kind = photoKinds[stepNumber];
+      const input = document.querySelector(`#${stepNumber === 14 ? "app-beneficiary-photo" : stepNumber === 15 ? "app-organizer-photo" : "app-profile-photo"}`);
+      const status = document.querySelector("#app-upload-status");
+      const existing = files.find(file => file.kind === kind);
+      if (existing) status.innerHTML = `<a href="${esc(existing.url)}" target="_blank" rel="noopener">${esc(existing.name)}</a> uploaded`;
+      input.addEventListener("change", async event => {
         const file = event.target.files[0]; if (!file) return;
-        const formData = new FormData(); formData.append("image", file);
-        const button = document.querySelector("#start-form button[type=submit]");
-        if (button) button.disabled = true;
-        try { const uploaded = await request("/api/applications/current/files", { method: "POST", body: formData }); files.push(uploaded); renderFiles(); }
-        catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
-        finally { if (button) button.disabled = false; event.target.value = ""; }
-      });
-    } else if (stepNumber === 6) {
-      const status = document.querySelector("#identity-status");
-      const link = document.querySelector("#persona-link");
-      const showIdentityStatus = value => {
-        status.textContent = value === "verified" ? "Identity verification complete." : value === "failed" ? "Verification was not successful. You can try again using Persona." : value === "needs_information" ? "Persona needs more information. Continue the secure verification flow." : value === "pending" ? "Verification is in progress. Refresh this page after completing Persona." : "Identity verification has not started yet.";
-      };
-      showIdentityStatus(application.identityStatus);
-      if (application.personaHostedUrl) { link.href = application.personaHostedUrl; link.hidden = false; }
-      document.querySelector("#start-identity").addEventListener("click", async event => {
-        const button = event.currentTarget; button.disabled = true;
-        try {
-          const result = await request("/api/applications/current/persona-link", { method: "POST", body: "{}" });
-          link.href = result.url; link.hidden = false; showIdentityStatus(result.identityStatus); window.open(result.url, "_blank", "noopener");
-        } catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
-        finally { button.disabled = false; }
-      });
-      document.querySelector("#refresh-identity").addEventListener("click", async () => {
-        try { const refreshed = await request("/api/applications/current"); application.identityStatus = refreshed.application.identityStatus; showIdentityStatus(application.identityStatus); }
+        const formData = new FormData(); formData.append("image", file); formData.append("kind", kind);
+        try { const uploaded = await request("/api/applications/current/files", { method: "POST", body: formData }); const index = files.findIndex(item => item.kind === kind); if (index >= 0) files.splice(index, 1); files.push(uploaded); status.textContent = "Photo uploaded."; input.required = false; }
         catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
       });
-    } else if (stepNumber === 7) {
-      document.querySelector("#application-review-summary").innerHTML = `<dl class="application-review-summary"><dt>Organizer</dt><dd>${esc(application.name)} · ${esc(application.email)} · ${esc(application.phone)}</dd><dt>Fundraiser</dt><dd>${esc(application.title)} · ${esc(application.category)} · ${money(Math.round((application.targetAmount || 0) * 100))} USD</dd><dt>Beneficiary</dt><dd>${esc(application.beneficiaryName)} · ${esc(application.beneficiaryCountry)}</dd><dt>Short description</dt><dd>${esc(application.shortDescription)}</dd><dt>Identity verification</dt><dd>${esc(application.identityStatus)}</dd><dt>Campaign images</dt><dd>${files.length} uploaded</dd></dl>`;
+    }
+
+    if (stepNumber === 17) setValue("#app-identity-method", application.identityMethod);
+    if (stepNumber === 18) {
+      const method = application.identityMethod || "";
+      const nnscWrap = document.querySelector("#app-nnsc-wrap");
+      const governmentWrap = document.querySelector("#app-government-id-wrap");
+      nnscWrap.hidden = method !== "NNSC";
+      governmentWrap.hidden = method !== "Government-issued ID";
+      setValue("#app-nnsc", application.identityNumber);
+      const identityInput = document.querySelector("#app-government-id");
+      if (method === "Government-issued ID") identityInput.required = true;
+      const existing = files.find(file => file.kind === "government_id");
+      if (existing) document.querySelector("#app-upload-status").innerHTML = `<a href="${esc(existing.url)}" target="_blank" rel="noopener">${esc(existing.name)}</a> uploaded`;
+      identityInput.addEventListener("change", async event => {
+        const file = event.target.files[0]; if (!file) return;
+        const formData = new FormData(); formData.append("image", file); formData.append("kind", "government_id");
+        try { const uploaded = await request("/api/applications/current/files", { method: "POST", body: formData }); files.push(uploaded); document.querySelector("#app-upload-status").textContent = "ID uploaded."; identityInput.required = false; }
+        catch (issue) { document.querySelector("#start-error").textContent = issue.message; }
+      });
+    }
+    if (stepNumber === 19) {
+      document.querySelector("#application-review-summary").innerHTML = `<dl class="application-review-summary"><dt>Organizer</dt><dd>${esc(application.name)} · ${esc(application.email)} · ${esc(application.phone)}<br>${esc(application.address)}</dd><dt>Fundraiser</dt><dd>${esc(application.title)} · ${esc(application.category)} · ${money(Math.round((application.targetAmount || 0) * 100))} USD</dd><dt>Beneficiary</dt><dd>${esc(application.beneficiaryName)} · ${esc(application.beneficiaryCountry)} · ${esc(application.beneficiaryRelationship)}</dd><dt>Short description</dt><dd>${esc(application.shortDescription)}</dd><dt>Identity</dt><dd>${esc(application.identityMethod)}${application.identityMethod === "NNSC" ? ` · ${esc(application.identityNumber)}` : ""}</dd><dt>Private files</dt><dd>${files.length} uploaded</dd></dl>`;
     }
 
     document.querySelector("#start-form").addEventListener("submit", async event => {
       event.preventDefault();
-      const form = event.currentTarget;
-      const button = form.querySelector("button[type=submit]");
+      const button = event.currentTarget.querySelector("button[type=submit]");
       const error = document.querySelector("#start-error");
       error.textContent = "";
       button.disabled = true;
       try {
-        if (stepNumber === 7) {
+        if (stepNumber === 19) {
           await request("/api/applications/current/submit", { method: "POST", body: "{}" });
           location.assign(`/start/done?reference=${encodeURIComponent(application.reference)}`);
           return;
         }
-        const values = stepNumber === 1
-          ? { name: document.querySelector("#app-name").value, country: document.querySelector("#app-country").value, phone: document.querySelector("#app-phone").value, email: document.querySelector("#app-email").value }
-          : stepNumber === 2
-            ? { title: document.querySelector("#app-title").value, category: document.querySelector("#app-category").value, beneficiaryName: document.querySelector("#app-beneficiary").value, beneficiaryCountry: document.querySelector("#app-beneficiary-country").value, targetAmount: Number(document.querySelector("#app-goal").value), currency: "USD" }
-            : stepNumber === 3
-              ? { shortDescription: document.querySelector("#app-summary").value }
-              : stepNumber === 4
-                ? { story: document.querySelector("#app-story").value }
-                : {};
+        let values = {};
+        if (stepNumber === 1) values = { name: document.querySelector("#app-name").value };
+        else if (stepNumber === 2) values = { country: document.querySelector("#app-country").value };
+        else if (stepNumber === 3) values = { address: document.querySelector("#app-address").value };
+        else if (stepNumber === 4) values = { phone: document.querySelector("#app-phone").value };
+        else if (stepNumber === 5) values = { email: document.querySelector("#app-email").value };
+        else if (stepNumber === 6) values = { title: document.querySelector("#app-title").value };
+        else if (stepNumber === 7) values = { category: document.querySelector("#app-category").value };
+        else if (stepNumber === 8) values = { beneficiaryName: document.querySelector("#app-beneficiary").value };
+        else if (stepNumber === 9) values = { beneficiaryCountry: document.querySelector("#app-beneficiary-country").value };
+        else if (stepNumber === 10) values = { beneficiaryRelationship: document.querySelector("#app-beneficiary-relationship").value };
+        else if (stepNumber === 11) values = { targetAmount: Number(document.querySelector("#app-goal").value), currency: "USD" };
+        else if (stepNumber === 12) values = { shortDescription: document.querySelector("#app-summary").value };
+        else if (stepNumber === 13) values = { story: document.querySelector("#app-story").value };
+        else if ([14, 15, 16].includes(stepNumber)) {
+          const kind = photoKinds[stepNumber];
+          if (!files.some(file => file.kind === kind)) throw new Error("Upload the required photo before continuing.");
+        } else if (stepNumber === 17) values = { identityMethod: document.querySelector("#app-identity-method").value };
+        else if (stepNumber === 18) {
+          const method = application.identityMethod;
+          if (method === "Government-issued ID" && !files.some(file => file.kind === "government_id")) throw new Error("Upload a picture of your government-issued ID before continuing.");
+          values = { identityMethod: method, identityNumber: method === "NNSC" ? document.querySelector("#app-nnsc").value : "" };
+        }
         await request("/api/applications/current", { method: "PUT", body: JSON.stringify({ step: stepNumber, ...values }) });
         location.assign(`/start/${stepNumber + 1}`);
       } catch (issue) { error.textContent = issue.message; button.disabled = false; }
