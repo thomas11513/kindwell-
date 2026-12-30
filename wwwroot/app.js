@@ -82,18 +82,32 @@ function createDemoExampleGenerator(random = Math.random) {
 
 async function renderPaymentDemo() {
   document.title = "Payment activity simulation | Kindwell";
-  appRoot.innerHTML = `${header()}<main class="page-wrap page-shell payment-demo"><span class="demo-label"><span class="live-demo-dot" aria-hidden="true"></span>Live payment <span>SIMULATION ONLY</span></span><h1>Payment activity</h1><section class="demo-panel" aria-label="Fictional payment activity"><div id="demo-feed" aria-live="polite"></div></section></main>${footer()}`;
+  appRoot.innerHTML = `${header()}<main class="page-wrap page-shell payment-demo"><span class="demo-label"><span class="live-demo-dot" aria-hidden="true"></span>Accelerated demo <span>SIMULATION ONLY</span></span><h1>Admin fundraiser simulation</h1><p>This demo follows the requested schedule, but it does not change real fundraiser totals or donation records.</p><section class="demo-panel" aria-label="Accelerated fundraiser activity"><div class="demo-campaign-grid"><article class="demo-campaign"><h2>Under $10,000 demo</h2><p><strong id="demo-small-raised">$0</strong> raised</p><p id="demo-small-gifts">32 gifts reported before Kindwell</p><small>$5 demo gift every 10 seconds (1 accelerated hour)</small></article><article class="demo-campaign"><h2>$10,000+ demo</h2><p><strong id="demo-large-raised">$0</strong> raised</p><p id="demo-large-gifts">32 gifts reported before Kindwell</p><small>$15 demo gift every 30 seconds (3 accelerated hours)</small></article></div><h2>Fictional activity</h2><div id="demo-feed" aria-live="polite"></div></section></main>${footer()}`;
   setupMenu();
   const feed = document.querySelector("#demo-feed");
-  const nextExample = createDemoExampleGenerator();
-  const addExample = (ageMilliseconds = 0) => {
-    const { name, amount } = nextExample();
-    const createdAt = performance.now() - ageMilliseconds;
-    feed.insertAdjacentHTML("afterbegin", `<article class="demo-event" data-created-at="${createdAt}"><span><strong>${esc(name)}</strong> donated <strong>${money(amount * 100)}</strong><small>Fictional example</small><small>Donation confirmed</small></span><span class="demo-event-time" aria-live="off">${demoElapsedTime(ageMilliseconds)}</span></article>`);
+  let smallRaised = 0;
+  let largeRaised = 0;
+  let smallGifts = 32;
+  let largeGifts = 32;
+  const addDemoGift = (amount, label) => {
+    const createdAt = performance.now();
+    feed.insertAdjacentHTML("afterbegin", `<article class="demo-event" data-created-at="${createdAt}"><span><strong>Demo gifter</strong> donated <strong>${money(amount * 100)}</strong><small>${esc(label)}</small><small>Simulation only — not a real gift</small></span><span class="demo-event-time" aria-live="off">now</span></article>`);
     while (feed.children.length > PAYMENT_ACTIVITY_LIMIT) feed.lastElementChild.remove();
   };
-  for (let i = PAYMENT_ACTIVITY_LIMIT - 1; i >= 0; i--) addExample(i * 12000);
-  setInterval(addExample, 12000);
+  setInterval(() => {
+    smallRaised += 5;
+    smallGifts += 1;
+    document.querySelector("#demo-small-raised").textContent = money(smallRaised * 100);
+    document.querySelector("#demo-small-gifts").textContent = `${smallGifts} gifts reported before/during this demo`;
+    addDemoGift(5, "Under $10,000 demo");
+  }, 10000);
+  setInterval(() => {
+    largeRaised += 15;
+    largeGifts += 1;
+    document.querySelector("#demo-large-raised").textContent = money(largeRaised * 100);
+    document.querySelector("#demo-large-gifts").textContent = `${largeGifts} gifts reported before/during this demo`;
+    addDemoGift(15, "$10,000+ demo");
+  }, 30000);
   setInterval(() => {
     const now = performance.now();
     feed.querySelectorAll(".demo-event").forEach(event => {
