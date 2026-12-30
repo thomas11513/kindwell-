@@ -94,20 +94,24 @@ async function renderPaymentDemo() {
     feed.insertAdjacentHTML("afterbegin", `<article class="demo-event" data-created-at="${createdAt}"><span><strong>Demo gifter</strong> donated <strong>${money(amount * 100)}</strong><small>${esc(label)}</small><small>Simulation only — not a real gift</small></span><span class="demo-event-time" aria-live="off">now</span></article>`);
     while (feed.children.length > PAYMENT_ACTIVITY_LIMIT) feed.lastElementChild.remove();
   };
-  setInterval(() => {
+  const addSmallDemoGift = () => {
     smallRaised += 5;
     smallGifts += 1;
     document.querySelector("#demo-small-raised").textContent = money(smallRaised * 100);
     document.querySelector("#demo-small-gifts").textContent = `${smallGifts} gifts reported before/during this demo`;
     addDemoGift(5, "Under $10,000 demo");
-  }, 10000);
-  setInterval(() => {
+  };
+  const addLargeDemoGift = () => {
     largeRaised += 15;
     largeGifts += 1;
     document.querySelector("#demo-large-raised").textContent = money(largeRaised * 100);
     document.querySelector("#demo-large-gifts").textContent = `${largeGifts} gifts reported before/during this demo`;
     addDemoGift(15, "$10,000+ demo");
-  }, 30000);
+  };
+  addSmallDemoGift();
+  addLargeDemoGift();
+  setInterval(addSmallDemoGift, 10000);
+  setInterval(addLargeDemoGift, 30000);
   setInterval(() => {
     const now = performance.now();
     feed.querySelectorAll(".demo-event").forEach(event => {
