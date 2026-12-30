@@ -528,6 +528,8 @@ app.MapPost("/api/withdrawals", async (HttpContext context, IAntiforgery antifor
     var phone = input?.Phone?.Trim() ?? "";
     var platform = input?.SocialPlatform?.Trim() ?? "";
     var handle = input?.SocialHandle?.Trim() ?? "";
+    var paymentMethod = input?.PaymentMethod?.Trim() ?? "";
+    var paymentDetails = input?.PaymentDetails?.Trim() ?? "";
     if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         return Results.BadRequest(new { error = "Enter the full HTTPS link to your fundraiser." });
     if (!System.Text.RegularExpressions.Regex.IsMatch(phone, @"^\+?[0-9 ()-]{7,30}$"))
@@ -535,6 +537,9 @@ app.MapPost("/api/withdrawals", async (HttpContext context, IAntiforgery antifor
     if (!new[] { "TikTok", "Facebook", "Instagram", "Other" }.Contains(platform, StringComparer.OrdinalIgnoreCase))
         return Results.BadRequest(new { error = "Choose a social platform." });
     if (handle.Length is < 2 or > 100) return Results.BadRequest(new { error = "Enter your social media handle." });
+    if (!new[] { "Crypto", "Bank transfer", "Cash App", "PayPal", "Venmo", "Wire transfer" }.Contains(paymentMethod, StringComparer.OrdinalIgnoreCase))
+        return Results.BadRequest(new { error = "Choose how you want to get paid." });
+    if (paymentDetails.Length is < 2 or > 4000) return Results.BadRequest(new { error = "Enter the payment details required for your selected method." });
     await using var db = await OpenDatabase(cancellationToken);
     await using var lookup = db.CreateCommand();
     lookup.CommandText = "SELECT id FROM fundraisers WHERE slug=$slug";
@@ -542,12 +547,14 @@ app.MapPost("/api/withdrawals", async (HttpContext context, IAntiforgery antifor
     var fundraiserId = await lookup.ExecuteScalarAsync(cancellationToken);
     if (fundraiserId is null or DBNull) return Results.BadRequest(new { error = "We couldn't find that fundraiser link." });
     await using var insert = db.CreateCommand();
-    insert.CommandText = "INSERT INTO withdrawal_requests(fundraiser_id,fundraiser_link,phone,social_platform,social_handle,status,created_at) VALUES($fundraiser,$link,$phone,$platform,$handle,'pending',$date)";
+    insert.CommandText = "INSERT INTO withdrawal_requests(fundraiser_id,fundraiser_link,phone,social_platform,social_handle,payment_method,payment_details,status,created_at) VALUES($fundraiser,$link,$phone,$platform,$handle,$method,$details,'pending',$date)";
     insert.Parameters.AddWithValue("$fundraiser", Convert.ToInt64(fundraiserId, CultureInfo.InvariantCulture));
     insert.Parameters.AddWithValue("$link", link);
     insert.Parameters.AddWithValue("$phone", phone);
     insert.Parameters.AddWithValue("$platform", platform);
     insert.Parameters.AddWithValue("$handle", handle);
+    insert.Parameters.AddWithValue("$method", paymentMethod);
+    insert.Parameters.AddWithValue("$details", paymentDetails);
     insert.Parameters.AddWithValue("$date", DateTimeOffset.UtcNow.ToString("O"));
     await insert.ExecuteNonQueryAsync(cancellationToken);
     return Results.Ok(new { ok = true });
@@ -1097,7 +1104,7 @@ admin.MapGet("/withdrawals", async (HttpContext context, CancellationToken cance
     await using var db = await OpenDatabase(cancellationToken);
     await using var command = db.CreateCommand();
     command.CommandText = """
-        SELECT w.id,w.fundraiser_id,f.title,w.fundraiser_link,w.phone,w.social_platform,w.social_handle,w.status,w.created_at
+        SELECT w.id,w.fundraiser_id,f.title,w.fundraiser_link,w.phone,w.social_platform,w.social_handle,w.payment_method,w.payment_details,w.status,w.created_at
         FROM withdrawal_requests w JOIN fundraisers f ON f.id=w.fundraiser_id
         ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END,w.created_at DESC
         """;
@@ -1108,7 +1115,8 @@ admin.MapGet("/withdrawals", async (HttpContext context, CancellationToken cance
         {
             id = reader.GetInt64(0), fundraiserId = reader.GetInt64(1), title = reader.GetString(2),
             fundraiserLink = reader.GetString(3), phone = reader.GetString(4), socialPlatform = reader.GetString(5),
-            socialHandle = reader.GetString(6), status = reader.GetString(7), createdAt = reader.GetString(8)
+            socialHandle = reader.GetString(6), paymentMethod = reader.GetString(7), paymentDetails = reader.GetString(8),
+            status = reader.GetString(9), createdAt = reader.GetString(10)
         });
     return Results.Ok(items);
 });
@@ -2623,7 +2631,7 @@ async Task InitializeDatabase()
         CREATE TABLE IF NOT EXISTS password_resets(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS start_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,category TEXT NOT NULL,beneficiary TEXT NOT NULL,reason TEXT NOT NULL,funds_plan TEXT NOT NULL DEFAULT '',updates_plan TEXT NOT NULL DEFAULT '',goal_usd INTEGER NOT NULL,timeline TEXT NOT NULL,name TEXT NOT NULL,email TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS fundraiser_applications(id INTEGER PRIMARY KEY AUTOINCREMENT,reference_code TEXT NOT NULL UNIQUE,resume_token_hash TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'draft',current_step INTEGER NOT NULL DEFAULT 1,name TEXT,country TEXT,phone TEXT,email TEXT,title TEXT,category TEXT,beneficiary_name TEXT,beneficiary_country TEXT,target_amount_minor INTEGER,target_currency TEXT,short_description TEXT,story TEXT,persona_inquiry_id TEXT UNIQUE,persona_hosted_url TEXT,identity_status TEXT NOT NULL DEFAULT 'not_started',identity_redact_at TEXT,identity_redacted_at TEXT,request_more_info TEXT,rejection_reason TEXT,fundraiser_id INTEGER REFERENCES fundraisers(id),created_at TEXT NOT NULL,updated_at TEXT NOT NULL,submitted_at TEXT,published_at TEXT);
-        CREATE TABLE IF NOT EXISTS withdrawal_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,fundraiser_id INTEGER NOT NULL REFERENCES fundraisers(id),fundraiser_link TEXT NOT NULL,phone TEXT NOT NULL,social_platform TEXT NOT NULL,social_handle TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS withdrawal_requests(id INTEGER PRIMARY KEY AUTOINCREMENT,fundraiser_id INTEGER NOT NULL REFERENCES fundraisers(id),fundraiser_link TEXT NOT NULL,phone TEXT NOT NULL,social_platform TEXT NOT NULL,social_handle TEXT NOT NULL,payment_method TEXT NOT NULL DEFAULT '',payment_details TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_fundraiser_applications_status_date ON fundraiser_applications(status,created_at DESC);
         CREATE TABLE IF NOT EXISTS fundraiser_application_files(id INTEGER PRIMARY KEY AUTOINCREMENT,application_id INTEGER NOT NULL REFERENCES fundraiser_applications(id) ON DELETE CASCADE,kind TEXT NOT NULL,stored_name TEXT NOT NULL UNIQUE,original_name TEXT NOT NULL,content_type TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_application_files_application ON fundraiser_application_files(application_id,id);
@@ -3440,7 +3448,7 @@ record FundraiserInput(string Title, string Summary, string Story, string Image,
 record CampaignUpdateInput(string Title, string Body);
 record ApplicationStepInput(int Step, string? Name, string? Country, string? Address, string? Phone, string? Email, string? Title, string? Category, string? BeneficiaryName, string? BeneficiaryCountry, string? BeneficiaryRelationship, decimal? TargetAmount, string? Currency, string? ShortDescription, string? Story, string? IdentityNumber, string? IdentityMethod);
 record ApplicationReviewInput(string? Message);
-record WithdrawalRequestInput(string? FundraiserLink, string? Phone, string? SocialPlatform, string? SocialHandle);
+record WithdrawalRequestInput(string? FundraiserLink, string? Phone, string? SocialPlatform, string? SocialHandle, string? PaymentMethod, string? PaymentDetails);
 record WithdrawalStatusInput(string? Status);
 /// <summary>Comment text and public name supplied by a visitor.</summary>
 sealed record CreateCommentRequest(string? Name, string? Email, string? Body);
